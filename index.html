@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binding Constant Workbench</title>
+<meta name="claude:search" content="A browser workbench for supramolecular host–guest chemistry that fits binding constants (Ka) from NMR chemical-shift, UV-Vis or fluorescence titrations and ITC heats, with 1:1, 1:2 and 2:1 models. It extracts peak positions or absorbances from uploaded spectra, integrates raw ITC thermograms, compares binding models and draws Job plots for stoichiometry. Looks like a lab instrument panel with data grids, fitted isotherms, residual and speciation plots. Similar to BindFit or a titration-fitting spreadsheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, exact, a teaching instrument — numbers first, no decoration.
+   IDEA: a bench spectrometer's control panel: data in, a fitted curve on the scope, a readout with error bars.
+   PICTURE: the live binding isotherm with its fit, large, beside the data grid; the K readout sits above it.
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer accent; Geist throughout, tabular figures in grids.
+   LAYOUT: tabs across the top; each view = controls + grid column on the left, scope + readout on the right; stacks under 900px. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517);--panel:light-dark(#ffffff,#1c1e21);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba1a9);
+ --line:light-dark(#d2d4d8,#2f3237);--soft:light-dark(#f4f5f6,#232529);--acc:#ff4f00;--accInk:light-dark(#c43c00,#ff7a3d);
+ --grid:light-dark(#e7e7e7,#2c2f33);--axis:light-dark(#b9bcc1,#4a4d52);--warn:light-dark(#8a5a00,#f2b33d);--bad:light-dark(#b3261e,#ff8a80);--good:light-dark(#006c10,#53c556);
+ --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);
+ --s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23);--s7:light-dark(#6a4ce2,#9887ef);--s8:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.1;font-weight:600}
+h2{font-size:22px;letter-spacing:-.01em}h3{font-size:16px}
+p{margin:.4em 0}
+a{color:var(--accInk)}
+.top{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;padding:16px max(4vw,16px) 0;max-width:1400px;margin:0 auto}
+.brand{display:flex;gap:14px;align-items:center}
+.brand h1{font-size:clamp(22px,2.6vw,30px);letter-spacing:-.02em;text-wrap:balance}
+.brand p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs a{text-decoration:none;color:var(--ink);padding:9px 14px;border-radius:9px;font-size:15px;font-weight:500;min-height:40px;display:flex;align-items:center}
+.tabs a[aria-current=page]{background:var(--ink);color:var(--panel)}
+.tabs a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{max-width:1400px;margin:0 auto;padding:16px max(4vw,16px) 48px}
+.view[hidden]{display:none}
+.cols{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stack>*+*{margin-top:14px}
+.lede{color:var(--mute);font-size:14.5px;margin:2px 0 12px;max-width:75ch}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.f{display:flex;flex-direction:column;gap:4px;flex:1 1 120px}
+.f>span{font-size:13px;color:var(--mute)}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;width:100%}
+textarea{min-height:80px;font-size:14px}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
+label.ck{display:flex;gap:8px;align-items:center;font-size:14.5px;min-height:40px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--soft);gap:2px}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:14.5px;padding:7px 12px;border-radius:7px;min-height:38px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.lab{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.btn{font:inherit;font-size:14.5px;font-weight:500;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:8px 13px;min-height:40px;cursor:pointer}
+.btn:hover{border-color:var(--ink)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:500;min-height:32px}
+.gridwrap{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.grid th{position:sticky;top:0;background:var(--soft);font-size:12.5px;font-weight:500;color:var(--mute);text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+.grid td{border-bottom:1px solid var(--line);padding:0}
+.grid td.n{color:var(--mute);font-size:12px;text-align:center;width:28px}
+.grid input:not([type=checkbox]){border:0;border-radius:0;background:transparent;min-height:36px;padding:6px;text-align:right;min-width:64px}
+.grid input:not([type=checkbox]):focus{background:var(--soft)}
+.grid td.c{text-align:center;width:40px}
+.grid tr.off input:not([type=checkbox]){color:var(--mute);text-decoration:line-through}
+.x{border:0;background:none;color:var(--mute);font-size:18px;cursor:pointer;min-width:32px;min-height:36px}
+.x:hover{color:var(--bad)}
+.readout{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px 22px;align-items:end}
+@media(min-width:700px){.readout .hero{grid-column:span 2}}
+.hero .k{font-size:clamp(28px,3.6vw,44px);font-weight:600;letter-spacing:-.02em;line-height:1.05}
+.hero .u{font-size:15px;color:var(--mute);font-weight:400}
+.mini .k{font-size:20px;font-weight:600;white-space:nowrap}
+.mini .l,.hero .l{font-size:13px;color:var(--mute)}
+.pm{color:var(--mute);font-size:.55em;font-weight:500}
+.status{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--soft)}
+.chip.warn{border-color:var(--warn);color:var(--warn)}.chip.bad{border-color:var(--bad);color:var(--bad)}.chip.ok{border-color:var(--good);color:var(--good)}
+.fig{position:relative;min-height:340px;touch-action:none}
+.fig.s{min-height:230px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig .tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--panel);font-size:12.5px;padding:5px 8px;border-radius:6px;white-space:nowrap;z-index:3;display:none;font-variant-numeric:tabular-nums}
+.lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.lg i.ln{width:16px;height:2px;border-radius:1px;vertical-align:3px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+.ct{font-size:14px;font-weight:600;margin-bottom:2px}
+.cs{font-size:12.5px;color:var(--mute);margin-bottom:6px}
+.res td,.res th{padding:6px 8px;border-bottom:1px solid var(--line);font-size:14px;text-align:right;white-space:nowrap}
+.res th{color:var(--mute);font-weight:500;font-size:12.5px}
+.res td:first-child,.res th:first-child{text-align:left;white-space:normal}
+.res tr.best td{font-weight:600}
+.scroll{overflow-x:auto}
+.gl{stroke:var(--grid);stroke-width:1}.ax{stroke:var(--axis);stroke-width:1}.tk{fill:var(--mute);font-size:11.5px;font-variant-numeric:tabular-nums}.at{fill:var(--mute);font-size:12.5px}
+.drop{border:1.5px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--mute);font-size:14.5px}
+.drop.on{border-color:var(--acc);color:var(--ink)}
+.note{font-size:13.5px;color:var(--mute)}
+.msg{font-size:14px;margin-top:6px;min-height:1.2em}
+.msg.bad{color:var(--bad)}
+.eq{font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:17px;background:var(--soft);border-radius:8px;padding:10px 14px;overflow-x:auto;white-space:nowrap}
+.theory{max-width:880px}
+.theory h3{margin:22px 0 6px;font-size:18px}
+.theory p,.theory li{max-width:75ch}
+.sp-list{max-height:180px;overflow:auto;font-size:13.5px;border:1px solid var(--line);border-radius:10px}
+.sp-list div{display:flex;justify-content:space-between;align-items:center;padding:2px 8px;border-bottom:1px solid var(--line)}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:3px}
+@media(max-width:600px){table{font-size:13px}.top{padding-top:12px}}
+@media(prefers-reduced-motion:no-preference){.fig path.fit{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand">
+  <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="17" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="23" cy="23" r="6.5" fill="#ff4f00"/></svg>
+  <div><h1>Binding Constant Workbench</h1><p>Host–guest K<sub>a</sub> and stoichiometry from NMR, UV-Vis / fluorescence and ITC data</p></div>
+ </div>
+ <nav class="tabs" aria-label="Views">
+  <a href="#titration">Titration fit</a><a href="#spectra">Spectra → peaks</a><a href="#itc">ITC</a><a href="#job">Job plot</a><a href="#notes">Method notes</a>
+ </nav>
+</header>
+<main>
+
+<!-- ================= TITRATION ================= -->
+<section class="view" id="v-titration">
+ <p class="lede">Fit K from a titration followed by NMR chemical shift (fast exchange) or by absorbance/fluorescence. Several signals (protons or wavelengths) can be fitted globally with one shared K. Concentrations are totals at each point, so dilution is handled.</p>
+ <div class="cols">
+  <div class="stack">
+   <div class="card stack">
+    <div><span class="lab">Technique</span><div class="seg" data-bind="tit.tech"><button data-v="nmr">NMR shift</button><button data-v="uv">UV-Vis / fluorescence</button></div></div>
+    <div><span class="lab">Binding model</span><div class="seg" data-bind="tit.model"><button data-v="11">1:1 (HG)</button><button data-v="12">1:2 (HG₂)</button><button data-v="21">2:1 (H₂G)</button></div></div>
+    <div class="row">
+     <label class="f"><span>Host name</span><input data-bind="tit.nH"></label>
+     <label class="f"><span>Guest name</span><input data-bind="tit.nG"></label>
+    </div>
+    <div class="row">
+     <label class="f"><span>Titrant (added)</span><select data-bind="tit.titrant"><option value="G">Guest</option><option value="H">Host</option></select></label>
+     <label class="f" data-show="tit.tech=nmr"><span>Observed signal belongs to</span><select data-bind="tit.obs"><option value="H">Host</option><option value="G">Guest</option></select></label>
+     <label class="f"><span>Conc. unit</span><select data-bind="tit.unit"><option>M</option><option>mM</option><option>µM</option></select></label>
+    </div>
+    <div class="row">
+     <label class="f"><span>Temperature (K)</span><input data-bind="tit.T" data-num inputmode="decimal"></label>
+     <label class="f" data-show="tit.tech=uv"><span>Path length (cm)</span><input data-bind="tit.path" data-num inputmode="decimal"></label>
+     <label class="f"><span>log K search min</span><input data-bind="tit.lo" data-num inputmode="decimal"></label>
+     <label class="f"><span>log K search max</span><input data-bind="tit.hi" data-num inputmode="decimal"></label>
+    </div>
+    <div class="row" data-show="tit.tech=nmr">
+     <label class="f"><span>δ of free species</span><select data-bind="tit.free"><option value="fit">Fit it</option><option value="first">Fix = δ at lowest [titrant]</option><option value="fixed">Fix to value(s)</option></select></label>
+     <label class="f" data-show="tit.free=fixed"><span>δ free (ppm; comma list per signal)</span><input data-bind="tit.freeV"></label>
+    </div>
+    <div class="row" data-show="tit.tech=uv">
+     <label class="f"><span>ε of free host</span><select data-bind="tit.eH"><option value="fit">Fit</option><option value="zero">Zero</option><option value="fixed">Fixed</option></select></label>
+     <label class="f" data-show="tit.eH=fixed"><span>ε host (M⁻¹cm⁻¹, list)</span><input data-bind="tit.eHv"></label>
+     <label class="f"><span>ε of free guest</span><select data-bind="tit.eG"><option value="zero">Zero (transparent)</option><option value="fit">Fit</option><option value="fixed">Fixed</option></select></label>
+     <label class="f" data-show="tit.eG=fixed"><span>ε guest (M⁻¹cm⁻¹, list)</span><input data-bind="tit.eGv"></label>
+    </div>
+   </div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Data</h3>
+     <label class="f" style="flex:0 1 230px"><select id="titEx" aria-label="Load example"><option value="">Load example…</option><option value="nmr11">NMR 1:1 (workbook example)</option><option value="uv11">UV-Vis 1:1, two wavelengths</option><option value="nmr12">NMR 1:2 (HG₂) system</option></select></label></div>
+    <div class="gridwrap" id="titGrid"></div>
+    <div class="btns"><button class="btn" data-act="titAddRow">+ Row</button><button class="btn" data-act="titAddY">+ Signal column</button><button class="btn" data-act="titDelY">− Signal column</button><button class="btn" data-act="titClear">Clear</button></div>
+    <p class="note">Paste straight from Excel: click a cell and paste a block. Untick “Use” to exclude a point (shown hollow).</p>
+    <details><summary>Build concentrations from additions</summary>
+     <div class="stack" style="margin-top:8px">
+      <div class="row">
+       <label class="f"><span>Start volume (µL)</span><input id="cbV0" value="500" inputmode="decimal"></label>
+       <label class="f"><span>[Receptor] at start</span><input id="cbR0" value="0.5" inputmode="decimal"></label>
+       <label class="f"><span>[Titrant] stock</span><input id="cbT" value="20" inputmode="decimal"></label>
+      </div>
+      <label class="ck"><input type="checkbox" id="cbKeep" checked> Titrant stock also contains receptor at the start concentration (no dilution of receptor)</label>
+      <label class="f"><span>Cumulative volume of titrant added at each point (µL)</span><input id="cbAdd" value="0, 2.5, 5, 8.75, 12.5, 18.75, 25, 37.5, 50, 75, 100, 150, 200"></label>
+      <div class="btns"><button class="btn" data-act="titBuild">Fill concentration columns</button></div>
+      <p class="note">Uses the concentration unit above. Receptor = the species that is not the titrant.</p>
+     </div>
+    </details>
+   </div>
+  </div>
+
+  <div class="stack">
+   <div class="card">
+    <div class="readout" id="titReadout"></div>
+    <div class="status" id="titStatus"></div>
+   </div>
+   <div class="card">
+    <div class="ct" id="titIsoT">Binding isotherm</div><div class="cs" id="titIsoS"></div>
+    <div class="fig" id="titIso"></div><div class="lg" id="titIsoL"></div>
+   </div>
+   <div class="two">
+    <div class="card"><div class="ct">Residuals</div><div class="cs">Should scatter randomly about zero; a wave means the model is wrong.</div><div class="fig s" id="titRes"></div></div>
+    <div class="card"><div class="ct" id="titSpT">Speciation</div><div class="cs" id="titSpS"></div><div class="fig s" id="titSp"></div><div class="lg" id="titSpL"></div></div>
+   </div>
+   <div class="card" id="titProfCard"><div class="ct">Error surface</div><div class="cs">Sum of squared residuals vs trial log K (grid scan, as in the Ka_Scan sheet). A sharp minimum = well-defined K; shaded band = ±1 SE.</div><div class="fig s" id="titProf"></div></div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Fitted parameters</h3><button class="btn" data-act="titCopy">Copy results</button></div>
+    <div class="scroll" id="titPar"></div>
+   </div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Which stoichiometry? Compare models</h3><button class="btn pri" data-act="titCompare">Fit 1:1, 1:2 and 2:1</button></div>
+    <p class="note">Fitting the titration to each model and comparing residuals is a more reliable test of stoichiometry than a Job plot. Lower AICc wins; an extra parameter is only justified if the F-test p &lt; 0.05 and the residual pattern improves.</p>
+    <div class="scroll" id="titCmp"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= SPECTRA ================= -->
+<section class="view" id="v-spectra" hidden>
+ <p class="lede">Load one spectrum per titration point (CSV/TXT x,y columns, one file with many y-columns, TopSpin totxt, or JCAMP-DX). Mark a window around each peak (NMR) or a wavelength (UV-Vis); the workbench reads the peak position or absorbance in every spectrum and sends it to the titration or Job plot table.</p>
+ <div class="cols">
+  <div class="stack">
+   <div class="card stack">
+    <div><span class="lab">Spectra type</span><div class="seg" data-bind="spec.mode"><button data-v="nmr">NMR (ppm)</button><button data-v="uv">UV-Vis / fluor. (nm)</button></div></div>
+    <div class="drop" id="drop">Drop spectrum files here, or <label style="color:var(--accInk);text-decoration:underline;cursor:pointer">choose files<input type="file" id="specFiles" multiple accept=".csv,.txt,.tsv,.dat,.dx,.jdx,.jcamp,.xy,.asc" hidden></label><br><span class="note">Files are ordered by name (1, 2, … 10 sorted naturally) = titration order.</span></div>
+    <div class="btns"><button class="btn" data-act="specDemoNmr">Demo NMR titration</button><button class="btn" data-act="specDemoUv">Demo UV-Vis titration</button><button class="btn" data-act="specClear">Clear spectra</button></div>
+    <div class="msg" id="specMsg"></div>
+    <div class="sp-list" id="specList"></div>
+   </div>
+   <div class="card stack">
+    <h3 id="winTitle">Peak windows</h3>
+    <p class="note" id="winHelp"></p>
+    <div class="row">
+     <label class="f"><span id="winA">From</span><input id="winFrom" inputmode="decimal"></label>
+     <label class="f"><span id="winB">To</span><input id="winTo" inputmode="decimal"></label>
+     <button class="btn" data-act="winAdd">Add</button>
+    </div>
+    <div class="btns"><button class="btn" data-act="winView">Add current view as window</button></div>
+    <label class="f" data-show="spec.mode=nmr"><span>Peak position from</span><select data-bind="spec.method"><option value="top">Peak top (parabolic interpolation)</option><option value="cen">Centroid of points above half height</option><option value="mass">Centre of whole multiplet (intensity-weighted window)</option></select></label>
+    <div id="winList"></div>
+   </div>
+  </div>
+  <div class="stack">
+   <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center"><div><div class="ct">Stacked spectra</div><div class="cs">Drag across the plot to zoom; double-click to reset. Orange dots = extracted positions.</div></div>
+     <div class="row" style="gap:12px"><label class="f" style="flex:0 1 150px"><span>Stack offset</span><input type="range" min="0" max="1.5" step="0.05" data-bind="spec.off" data-num style="padding:0;min-height:30px"></label><label class="ck"><input type="checkbox" data-bind="spec.norm"> Normalize</label><button class="btn" data-act="specReset">Reset zoom</button></div></div>
+    <div class="fig" id="specFig" style="min-height:420px"></div>
+   </div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Extracted values</h3><div class="btns"><button class="btn pri" data-act="specToTit">Send to titration</button><button class="btn" data-act="specToJob">Send first window to Job plot</button><button class="btn" data-act="specCopy">Copy</button></div></div>
+    <div class="fig s" id="specTrack"></div><div class="lg" id="specTrackL"></div>
+    <div class="scroll" id="specTable"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= ITC ================= -->
+<section class="view" id="v-itc" hidden>
+ <p class="lede">Isothermal titration calorimetry, one set of identical sites (n, K, ΔH) with the standard cell-overflow (displaced volume) correction. Enter integrated heats per injection, or import a raw thermogram and integrate it here.</p>
+ <div class="cols">
+  <div class="stack">
+   <div class="card stack">
+    <div class="row">
+     <label class="f"><span>Cell volume (µL)</span><input data-bind="itc.V0" data-num inputmode="decimal"></label>
+     <label class="f"><span>[Cell species] (mM)</span><input data-bind="itc.M0" data-num inputmode="decimal"></label>
+     <label class="f"><span>[Syringe species] (mM)</span><input data-bind="itc.X0" data-num inputmode="decimal"></label>
+    </div>
+    <div class="row">
+     <label class="f"><span>Temperature (K)</span><input data-bind="itc.T" data-num inputmode="decimal"></label>
+     <label class="f"><span>Heat column unit</span><select data-bind="itc.qu"><option>µcal</option><option>µJ</option><option value="kcal">kcal/mol injectant</option><option value="kJ">kJ/mol injectant</option></select></label>
+    </div>
+    <label class="ck"><input type="checkbox" data-bind="itc.fixN"> Fix n = 1 (stoichiometry known)</label>
+    <label class="ck"><input type="checkbox" data-bind="itc.off"> Fit a constant heat of dilution (per mol injectant)</label>
+   </div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Injections</h3><button class="btn" data-act="itcExample">Load example</button></div>
+    <div class="gridwrap" id="itcGrid"></div>
+    <div class="btns"><button class="btn" data-act="itcAddRow">+ Row</button><button class="btn" data-act="itcClear">Clear</button></div>
+    <p class="note">The first small injection is usually excluded (untick Use); its volume still counts toward the cumulative concentration.</p>
+    <details><summary>Integrate a raw thermogram</summary>
+     <div class="stack" style="margin-top:8px">
+      <p class="note">Two columns: time (s) and power (µcal/s or µW). Baseline for each peak = line between the mean power just before this injection and just before the next.</p>
+      <div class="btns"><label class="btn">Choose file<input type="file" id="thFile" accept=".csv,.txt,.dat,.tsv" hidden></label><button class="btn" data-act="thDemo">Demo thermogram</button></div>
+      <div class="row">
+       <label class="f"><span>Power unit</span><select data-bind="itc.thPU"><option>µcal/s</option><option>µW</option></select></label>
+       <label class="f"><span>1st injection at (s)</span><input data-bind="itc.thT0" data-num inputmode="decimal"></label>
+       <label class="f"><span>Spacing (s)</span><input data-bind="itc.thDt" data-num inputmode="decimal"></label>
+      </div>
+      <div class="row">
+       <label class="f"><span>Injections</span><input data-bind="itc.thN" data-num inputmode="numeric"></label>
+       <label class="f"><span>1st inj. vol. (µL)</span><input data-bind="itc.thV1" data-num inputmode="decimal"></label>
+       <label class="f"><span>Other vol. (µL)</span><input data-bind="itc.thV" data-num inputmode="decimal"></label>
+       <label class="f"><span>Baseline window (s)</span><input data-bind="itc.thBw" data-num inputmode="decimal"></label>
+      </div>
+      <div class="btns"><button class="btn pri" data-act="thInt">Integrate → injection table</button></div>
+      <div class="msg" id="thMsg"></div>
+     </div>
+    </details>
+   </div>
+  </div>
+  <div class="stack">
+   <div class="card"><div class="readout" id="itcReadout"></div><div class="status" id="itcStatus"></div></div>
+   <div class="card" id="thCard" hidden><div class="ct">Thermogram</div><div class="cs">Raw power with integration baselines (orange).</div><div class="fig s" id="thFig"></div></div>
+   <div class="card"><div class="ct">Binding isotherm</div><div class="cs">Heat per mole of injectant vs molar ratio [syringe]/[cell], with fit.</div><div class="fig" id="itcIso"></div><div class="lg" id="itcIsoL"></div></div>
+   <div class="card"><div class="ct">Residuals</div><div class="cs">kcal/mol of injectant</div><div class="fig s" id="itcRes"></div></div>
+   <div class="card stack"><div class="row" style="justify-content:space-between;align-items:center"><h3>Thermodynamic parameters</h3><button class="btn" data-act="itcCopy">Copy results</button></div><div class="scroll" id="itcPar"></div></div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= JOB ================= -->
+<section class="view" id="v-job" hidden>
+ <p class="lede">Method of continuous variation: keep [H]₀ + [G]₀ constant, vary the mole fraction χ<sub>H</sub>, and find where the complex signal peaks. Straight lines through each branch intersect at the stoichiometric mole fraction.</p>
+ <div class="cols">
+  <div class="stack">
+   <div class="card stack">
+    <div><span class="lab">Signal</span><div class="seg" data-bind="job.tech"><button data-v="nmr">NMR Δδ</button><button data-v="uv">Absorbance</button></div></div>
+    <div class="row" data-show="job.tech=nmr">
+     <label class="f"><span>Observed species</span><select data-bind="job.obs"><option value="H">Host</option><option value="G">Guest</option></select></label>
+     <label class="f"><span>δ₀ of free observed species (ppm)</span><input data-bind="job.d0" data-num inputmode="decimal"></label>
+    </div>
+    <p class="note" data-show="job.tech=nmr">y = Δδ × [observed]₀, which is proportional to [complex].</p>
+    <p class="note" data-show="job.tech=uv">y = ΔA = A − (χ<sub>H</sub>·A<sub>pure H</sub> + (1−χ<sub>H</sub>)·A<sub>pure G</sub>), using the χ = 1 and χ = 0 samples in the table (0 if absent).</p>
+    <label class="ck"><input type="checkbox" data-bind="job.abs"> Plot the absolute value</label>
+    <div class="row">
+     <label class="f"><span>Left branch χH from</span><input data-bind="job.l0" data-num inputmode="decimal"></label>
+     <label class="f"><span>to</span><input data-bind="job.l1" data-num inputmode="decimal"></label>
+     <label class="f"><span>Right branch χH from</span><input data-bind="job.r0" data-num inputmode="decimal"></label>
+     <label class="f"><span>to</span><input data-bind="job.r1" data-num inputmode="decimal"></label>
+    </div>
+    <label class="f"><span>Allowed variation of total [H]+[G] (%)</span><input data-bind="job.tol" data-num inputmode="decimal"></label>
+   </div>
+   <div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3>Samples</h3><button class="btn" data-act="jobExample">Load example</button></div>
+    <div class="gridwrap" id="jobGrid"></div>
+    <div class="btns"><button class="btn" data-act="jobAddRow">+ Row</button><button class="btn" data-act="jobClear">Clear</button></div>
+    <p class="note">Enter 0 for an absent component; leave the signal blank where the observed species is absent.</p>
+   </div>
+  </div>
+  <div class="stack">
+   <div class="card"><div class="readout" id="jobReadout"></div><div class="status" id="jobStatus"></div></div>
+   <div class="card"><div class="ct">Job plot</div><div class="cs">Filled = used in a branch line; hollow = not used. Dashed lines = branch fits.</div><div class="fig" id="jobFig"></div><div class="lg" id="jobL"></div></div>
+   <div class="card stack"><div class="row" style="justify-content:space-between;align-items:center"><h3>Results</h3><button class="btn" data-act="jobCopy">Copy results</button></div><div class="scroll" id="jobPar"></div></div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= NOTES ================= -->
+<section class="view" id="v-notes" hidden>
+ <div class="card theory">
+  <h2>How the workbench fits your data</h2>
+  <h3>1:1 binding</h3>
+  <p>H + G ⇌ HG, K<sub>a</sub> = [HG]/([H][G]). The exact quadratic solution is used (no excess-guest approximation):</p>
+  <div class="eq">[HG] = 2[H]₀[G]₀ / ( a + √(a² − 4[H]₀[G]₀) ),&nbsp;&nbsp; a = [H]₀ + [G]₀ + 1/K<sub>a</sub></div>
+  <h3>1:2 and 2:1 binding</h3>
+  <p>1:2: H + G ⇌ HG (K₁), HG + G ⇌ HG₂ (K₂). 2:1: H + G ⇌ HG (K₁), HG + H ⇌ H₂G (K₂). The free concentration of the titrated species is found numerically from the mass balance at every point. For two identical, independent sites the statistical relation is K₁ = 4K₂, so the interaction parameter α = 4K₂/K₁ is reported: α &gt; 1 positive cooperativity, α &lt; 1 negative.</p>
+  <h3>Observed signals</h3>
+  <p><b>NMR, fast exchange:</b> the observed shift is the mole-fraction average over all states of the observed species, δ<sub>obs</sub> = Σ x<sub>i</sub>δ<sub>i</sub>. For 1:1 this is δ<sub>obs</sub> = δ<sub>free</sub> + Δδ<sub>max</sub>·[HG]/[H]₀ (host observed). <b>UV-Vis / fluorescence:</b> A = l·Σ ε<sub>i</sub>[i] (Beer–Lambert; for fluorescence, intensity is linear in concentration at low absorbance).</p>
+  <h3>Fitting</h3>
+  <p>For any trial K the signal is linear in δ<sub>i</sub> (or ε<sub>i</sub>), so those are solved exactly by linear least squares; only K is searched. One-K models scan log K on a 0.02 grid and refine the minimum (the Ka_Scan approach of the workbook). Two-K models scan a 31 × 31 grid, then refine with Nelder–Mead. Standard errors come from the full Jacobian at the minimum: Cov = s²(JᵀJ)⁻¹ with s² = SSR/(N − p). Errors are assumed to be on the signal only.</p>
+  <h3>Model comparison</h3>
+  <p>AICc = N ln(SSR/N) + 2p + 2p(p+1)/(N − p − 1); the lowest wins and Akaike weights give relative support. The F-test asks whether the drop in SSR from 1:1 to a 2-K model is larger than expected from adding a parameter. Always inspect residuals: a systematic wave in the 1:1 residuals is the clearest sign of a higher stoichiometry.</p>
+  <h3>ITC</h3>
+  <p>One set of n identical sites. Total heat after injection i (cell volume V₀, concentrations corrected for the displaced volume ΔV<sub>i</sub>):</p>
+  <div class="eq">Q<sub>i</sub> = (nM<sub>t</sub>ΔH V₀ / 2)·[ 1 + X<sub>t</sub>/(nM<sub>t</sub>) + 1/(nKM<sub>t</sub>) − √( (1 + X<sub>t</sub>/(nM<sub>t</sub>) + 1/(nKM<sub>t</sub>))² − 4X<sub>t</sub>/(nM<sub>t</sub>) ) ]</div>
+  <div class="eq">M<sub>t</sub> = M₀(1 − ΔV/2V₀)/(1 + ΔV/2V₀),&nbsp; X<sub>t</sub> = X₀(ΔV/V₀)(1 − ΔV/2V₀),&nbsp; δQ<sub>i</sub> = Q<sub>i</sub> + (dV<sub>i</sub>/V₀)(Q<sub>i</sub> + Q<sub>i−1</sub>)/2 − Q<sub>i−1</sub></div>
+  <p>ΔG° = −RT ln K, −TΔS° = ΔG° − ΔH°. The Wiseman parameter c = nK[M]₀ should be roughly 10–500 for K to be well determined; below ~1 only the product KΔH is reliable.</p>
+  <h3>Job plots</h3>
+  <p>The maximum sits at χ<sub>H</sub> = n<sub>H</sub>/(n<sub>H</sub> + n<sub>G</sub>): 0.50 for 1:1, 0.33 for 1:2, 0.67 for 2:1. Use only the straight parts of each branch. With weak binding (K·[total] ≲ 1) the apex is broad, and mixtures of complexes can mimic a 1:1 maximum, so confirm stoichiometry by fitting titration data to competing models (Ulatowski, Hibbert & Thordarson, <i>J. Org. Chem.</i> 2016, 81, 1746).</p>
+  <h3>Good practice</h3>
+  <ul>
+   <li>Cover roughly 20–80 % saturation or more; choose [receptor] near 1/K where possible.</li>
+   <li>Slow exchange (separate bound and free NMR peaks): integrate the peaks instead of tracking a shift.</li>
+   <li>Fit several protons or wavelengths globally; K should agree between them.</li>
+   <li>R = 8.314462618 J mol⁻¹ K⁻¹; 1 cal = 4.184 J.</li>
+  </ul>
+  <p class="note">Example and demo data are synthetic (generated from known parameters plus noise) for teaching.</p>
+ </div>
+</section>
+</main>
+
+<script>
+{
+// ===================== utilities =====================
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{if(v==null)return NaN;const t=String(v).trim();return t===''?NaN:Number(t)};
+const R=8.314462618, CAL=4.184, LN10=Math.LN10;
+const UF={M:1,mM:1e-3,'µM':1e-6};
+const SUP={'-':'⁻','0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};
+function fmt(x,d=4){if(x==null||!isFinite(x))return '—';const a=Math.abs(x);if(a!==0&&(a>=1e5||a<1e-3)){const [m,e]=x.toExponential(d-1).split('e');return m+' × 10'+String(+e).split('').map(c=>SUP[c]||c).join('')}return String(+x.toPrecision(d))}
+const fx=(x,dp)=>isFinite(x)?x.toFixed(dp):'—';
+const COL=['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)','var(--s7)','var(--s8)'];
+const sub=s=>String(s).replace(/[0-9]/g,c=>'₀₁₂₃₄₅₆₇₈₉'[c]);
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(seed){const r=rng(seed);return()=>{let u=0,v=0;while(!u)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}}
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+
+// ===================== linear algebra =====================
+function solve(A,b){const n=b.length,M=A.map((r,i)=>[...r,b[i]]);for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];const d=M[c][c];if(Math.abs(d)<1e-300)return null;for(let r=0;r<n;r++)if(r!==c){const f=M[r][c]/d;if(f)for(let k=c;k<=n;k++)M[r][k]-=f*M[c][k]}}return M.map((r,i)=>r[n]/r[i])}
+function inv(A){const n=A.length,out=[];for(let j=0;j<n;j++){const e=Array(n).fill(0);e[j]=1;const c=solve(A,e);if(!c)return null;out.push(c)}return A.map((_,i)=>out.map(c=>c[i]))}
+function lsq(X,y){const n=X.length,p=n?X[0].length:0;if(!p)return{c:[],r:y.slice()};const sc=[];for(let j=0;j<p;j++){let s=0;for(let i=0;i<n;i++)s+=X[i][j]*X[i][j];sc[j]=Math.sqrt(s)||1}
+ const A=Array.from({length:p},()=>Array(p).fill(0)),b=Array(p).fill(0);
+ for(let i=0;i<n;i++)for(let j=0;j<p;j++){const xj=X[i][j]/sc[j];b[j]+=xj*y[i];for(let k=j;k<p;k++)A[j][k]+=xj*X[i][k]/sc[k]}
+ for(let j=0;j<p;j++){for(let k=0;k<j;k++)A[j][k]=A[k][j];A[j][j]+=1e-13}
+ const s=solve(A,b)||Array(p).fill(0);const c=s.map((v,j)=>v/sc[j]);
+ return{c,r:y.map((v,i)=>{let s2=v;for(let j=0;j<p;j++)s2-=X[i][j]*c[j];return s2})}}
+// covariance from Jacobian columns (array of column arrays)
+function covFromJ(cols,s2){const p=cols.length,sc=cols.map(c=>Math.sqrt(c.reduce((a,v)=>a+v*v,0))||1);const A=Array.from({length:p},(_,i)=>Array.from({length:p},(_,j)=>{let s=0;const a=cols[i],b=cols[j];for(let k=0;k<a.length;k++)s+=a[k]*b[k];return s/(sc[i]*sc[j])}));const I=inv(A);if(!I)return null;return I.map((r,i)=>r.map((v,j)=>v*s2/(sc[i]*sc[j])))}
+function nelder(f,x0,st,it=500){const n=x0.length;let P=[x0.slice()];for(let i=0;i<n;i++){const x=x0.slice();x[i]+=st[i];P.push(x)}let F=P.map(f);
+ for(let k=0;k<it;k++){const o=[...P.keys()].sort((a,b)=>F[a]-F[b]);P=o.map(i=>P[i]);F=o.map(i=>F[i]);
+  if(k>30&&Math.abs(F[n]-F[0])<=1e-11*Math.abs(F[0])+1e-300){let sp=0;for(let i=1;i<=n;i++)for(let j=0;j<n;j++)sp=Math.max(sp,Math.abs(P[i][j]-P[0][j]));if(sp<1e-6)break}
+  const c=Array(n).fill(0);for(let i=0;i<n;i++)for(let j=0;j<n;j++)c[j]+=P[i][j]/n;
+  const xr=c.map((v,j)=>2*v-P[n][j]),fr=f(xr);
+  if(fr<F[0]){const xe=c.map((v,j)=>3*v-2*P[n][j]),fe=f(xe);if(fe<fr){P[n]=xe;F[n]=fe}else{P[n]=xr;F[n]=fr}}
+  else if(fr<F[n-1]){P[n]=xr;F[n]=fr}
+  else{const xc=c.map((v,j)=>(v+P[n][j])/2),fc=f(xc);if(fc<F[n]){P[n]=xc;F[n]=fc}else for(let i=1;i<=n;i++){P[i]=P[i].map((v,j)=>(v+P[0][j])/2);F[i]=f(P[i])}}}
+ let b=0;F.forEach((v,i)=>{if(v<F[b])b=i});return P[b]}
+function golden(f,a,b){const g=(Math.sqrt(5)-1)/2;let c=b-g*(b-a),d=a+g*(b-a),fc=f(c),fd=f(d);for(let i=0;i<80&&Math.abs(b-a)>1e-9;i++){if(fc<fd){b=d;d=c;fd=fc;c=b-g*(b-a);fc=f(c)}else{a=c;c=d;fc=fd;d=a+g*(b-a);fd=f(d)}}return(a+b)/2}
+function lgamma(x){const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,.1208650973866179e-2,-.5395239384953e-5];let y=x,t=x+5.5;t-=(x+.5)*Math.log(t);let s=1.000000000190015;for(const v of c)s+=v/++y;return -t+Math.log(2.5066282746310005*s/x)}
+function betacf(a,b,x){const T=1e-30;let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<T)d=T;d=1/d;let h=d;for(let m=1;m<=300;m++){const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<T)d=T;c=1+aa/c;if(Math.abs(c)<T)c=T;d=1/d;h*=d*c;aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<T)d=T;c=1+aa/c;if(Math.abs(c)<T)c=T;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<3e-12)break}return h}
+function betai(a,b,x){if(x<=0)return 0;if(x>=1)return 1;const bt=Math.exp(lgamma(a+b)-lgamma(a)-lgamma(b)+a*Math.log(x)+b*Math.log(1-x));return x<(a+1)/(a+b+2)?bt*betacf(a,b,x)/a:1-bt*betacf(b,a,1-x)/b}
+const fP=(F,d1,d2)=>F>0&&d2>0?betai(d2/2,d1/2,d2/(d2+d1*F)):1;
+
+// ===================== state =====================
+const NMR11={H:Array(13).fill(0.5),G:[0,.1,.2,.35,.5,.75,1,1.5,2,3,4,6,8],y:[[7.248,7.316,7.376,7.448,7.508,7.587,7.642,7.71,7.744,7.784,7.809,7.829,7.842]]};
+const JOB=[[0,4,''],[.4,3.6,7.804],[.8,3.2,7.785],[1.2,2.8,7.758],[1.6,2.4,7.72],[2,2,7.647],[2.4,1.6,7.558],[2.8,1.2,7.465],[3.2,.8,7.384],[3.6,.4,7.312],[4,0,7.249]];
+const mkRows=(H,G,Y)=>H.map((h,i)=>({v:[String(h),String(G[i]),...Y.map(c=>c[i]==null?'':String(c[i]))],use:true}));
+function defaults(){return{tab:'titration',
+ tit:{tech:'nmr',model:'11',titrant:'G',obs:'H',nH:'Host',nG:'Guest',unit:'mM',T:298.15,path:1,free:'fit',freeV:'7.25',eH:'fit',eHv:'',eG:'zero',eGv:'',lo:0,hi:7,ny:1,yn:[],rows:mkRows(NMR11.H,NMR11.G,NMR11.y)},
+ itc:{V0:200,M0:0.05,X0:0.6,T:298.15,qu:'µcal',fixN:false,off:true,rows:itcExampleRows(),thPU:'µcal/s',thT0:60,thDt:150,thN:19,thV1:0.4,thV:2,thBw:20},
+ job:{tech:'nmr',obs:'H',d0:7.25,abs:true,l0:0,l1:0.4,r0:0.6,r1:1,tol:5,rows:JOB.map(r=>({v:r.map(String),use:true}))},
+ spec:{mode:'nmr',method:'top',off:0.6,norm:true,win:[]}}}
+let S;
+function load(){const d=defaults();try{const s=JSON.parse(localStorage.getItem('bcw-v1'));if(s&&s.tit){for(const k of ['tit','itc','job','spec'])d[k]={...d[k],...s[k]};d.tab=s.tab||d.tab}}catch(e){}return d}
+let saveT;function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('bcw-v1',JSON.stringify(S))}catch(e){}},300)}
+const getP=p=>p.split('.').reduce((o,k)=>o?.[k],S);
+function setP(p,v){const k=p.split('.'),l=k.pop();k.reduce((o,x)=>o[x],S)[l]=v}
+
+// ===================== chart =====================
+function niceTicks(a,b,n){if(!(b>a)){a-=1;b+=1}const raw=(b-a)/n,mag=10**Math.floor(Math.log10(raw)),e=raw/mag,st=(e>=7.5?10:e>=3.5?5:e>=1.5?2:1)*mag;const t=[];for(let v=Math.ceil(a/st)*st;v<=b+st*1e-9;v+=st)t.push(+v.toPrecision(12));return{t,st}}
+function tfmt(v,st){if(Math.abs(v)<st*1e-6)return '0';const a=Math.max(Math.abs(v),st);if(a>=1e5||st<1e-4)return v.toExponential(1).replace('e+','e');const dp=Math.max(0,-Math.floor(Math.log10(st)+1e-9));return v.toFixed(Math.min(dp,6))}
+function chart(el,cfg){el._cfg=cfg;if(!el._ro){el.innerHTML='<svg></svg><div class="tip"></div>';el._ro=new ResizeObserver(()=>draw(el));el._ro.observe(el);bindChart(el)}draw(el)}
+function draw(el){const c=el._cfg;if(!c)return;const W=el.clientWidth,H=el.clientHeight;if(!W||!H)return;const svg=el.firstChild;const narrow=W<520;
+ const m={l:c.noY?14:(narrow?48:62),r:14,t:10,b:narrow?38:44};const pw=W-m.l-m.r,ph=H-m.t-m.b;
+ let x0=Infinity,x1=-Infinity;if(c.xr){[x0,x1]=c.xr}else{for(const s of c.series)for(const p of s.pts)if(isFinite(p[0])&&isFinite(p[1])){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0]}if(c.x0!=null)x0=Math.min(x0,c.x0)}
+ if(!isFinite(x0)){x0=0;x1=1}if(x0===x1){x0-=1;x1+=1}if(!c.xr&&!c.tightX){const px=(x1-x0)*.04;x0-=px;x1+=px;if(c.x0===0&&x0<0)x0=0}
+ let y0=Infinity,y1=-Infinity;if(c.yr)[y0,y1]=c.yr;else{for(const s of c.series){if(s.noY)continue;for(const p of s.pts){const x=p[0];if(x<Math.min(x0,x1)||x>Math.max(x0,x1)||!isFinite(p[1]))continue;if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1]}}if(c.y0!=null){y0=Math.min(y0,c.y0);y1=Math.max(y1,c.y0)}if(!isFinite(y0)){y0=0;y1=1}if(y0===y1){y0-=Math.abs(y0)*.1||1;y1+=Math.abs(y1)*.1||1}const py=(y1-y0)*.07;y0-=py;y1+=py}
+ const X=v=>m.l+(c.xrev?(x1-v):(v-x0))/(x1-x0)*pw,Y=v=>m.t+(y1-v)/(y1-y0)*ph;
+ el._map={X,Y,m,pw,ph,x0,x1,y0,y1,inv:px=>c.xrev?x1-(px-m.l)/pw*(x1-x0):x0+(px-m.l)/pw*(x1-x0)};
+ const xt=niceTicks(x0,x1,narrow?4:7),yt=niceTicks(y0,y1,narrow?4:6);let o='';const id='cp'+(el.id||'x');
+ o+=`<defs><clipPath id="${id}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+ if(!c.noY)for(const v of yt.t)o+=`<line class="gl" x1="${m.l}" x2="${m.l+pw}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tk" x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${tfmt(v,yt.st)}</text>`;
+ for(const v of xt.t)o+=`<line class="ax" x1="${X(v)}" x2="${X(v)}" y1="${m.t+ph}" y2="${m.t+ph+4}"/><text class="tk" x="${X(v)}" y="${m.t+ph+17}" text-anchor="middle">${tfmt(v,xt.st)}</text>`;
+ o+=`<line class="ax" x1="${m.l}" x2="${m.l+pw}" y1="${m.t+ph}" y2="${m.t+ph}"/>`;
+ if(c.zero&&y0<0&&y1>0)o+=`<line class="ax" x1="${m.l}" x2="${m.l+pw}" y1="${Y(0)}" y2="${Y(0)}" stroke-dasharray="4 3"/>`;
+ o+=`<text class="at" x="${m.l+pw/2}" y="${H-4}" text-anchor="middle">${esc(c.xl||'')}</text>`;
+ if(!c.noY)o+=`<text class="at" transform="translate(13,${m.t+ph/2}) rotate(-90)" text-anchor="middle">${esc(c.yl||'')}</text>`;
+ o+=`<g clip-path="url(#${id})">`;
+ for(const b of c.bands||[]){const a=X(b.a),z=X(b.b);o+=`<rect x="${Math.min(a,z)}" y="${m.t}" width="${Math.max(1,Math.abs(z-a))}" height="${ph}" style="fill:${b.color||'var(--acc)'};opacity:${b.op||.1}"/>`}
+ for(const s of c.series){if(s.type==='line'){let pts=s.pts;const lo=Math.min(x0,x1),hi=Math.max(x0,x1);
+   if(pts.length>pw*3){const buck=new Map();for(const p of pts){if(p[0]<lo||p[0]>hi)continue;const k=Math.round(X(p[0]));let b=buck.get(k);if(!b){b=[p[1],p[1],k];buck.set(k,b)}else{if(p[1]<b[0])b[0]=p[1];if(p[1]>b[1])b[1]=p[1]}}let d='';[...buck.values()].sort((a,b)=>a[2]-b[2]).forEach((b,i)=>{d+=(i?'L':'M')+b[2]+' '+Y(b[0]).toFixed(1)+'L'+b[2]+' '+Y(b[1]).toFixed(1)});o+=`<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="${s.w||1.2}"/>`;continue}
+   let d='',pen=false;for(const p of pts){if(!isFinite(p[1])||!isFinite(p[0])){pen=false;continue}d+=(pen?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);pen=true}
+   o+=`<path class="fit" d="${d}" fill="none" style="stroke:${s.color}" stroke-width="${s.w||2}" ${s.dash?`stroke-dasharray="${s.dash}"`:''} stroke-linejoin="round"/>`}
+  else if(s.type==='vline'){for(const p of s.pts)o+=`<line x1="${X(p[0])}" x2="${X(p[0])}" y1="${m.t}" y2="${m.t+ph}" style="stroke:${s.color}" stroke-width="1.5" stroke-dasharray="${s.dash||''}"/>`}}
+ o+='</g>';
+ for(const s of c.series){if(s.type!=='dot')continue;for(const p of s.pts){if(!isFinite(p[0])||!isFinite(p[1]))continue;const px=X(p[0]),py=Y(p[1]);if(px<m.l-2||px>m.l+pw+2||py<m.t-2||py>m.t+ph+2)continue;const hol=p[2]&&p[2].off;o+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${s.r||4.5}" style="fill:${hol?'var(--panel)':s.color};stroke:${hol?s.color:'var(--panel)'}" stroke-width="${hol?1.8:1.5}"/>`}}
+ o+=`<rect class="brush" x="0" y="${m.t}" width="0" height="${ph}" style="fill:var(--acc);opacity:.15;display:none"/>`;
+ svg.innerHTML=o;
+ const lg=c.legend&&document.getElementById(c.legend);if(lg){const L=c.series.filter(s=>s.name&&!s.noLegend);lg.innerHTML=L.length>=2?L.map(s=>`<span><i class="${s.type==='line'?'ln':''}" style="background:${s.color}"></i>${esc(s.name)}</span>`).join(''):''}}
+function bindChart(el){const tip=el.querySelector('.tip');let drag=null;
+ el.addEventListener('pointermove',e=>{const c=el._cfg,M=el._map;if(!c||!M)return;const r=el.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  if(drag){const b=el.querySelector('.brush');b.style.display='';b.setAttribute('x',Math.min(drag,mx));b.setAttribute('width',Math.abs(mx-drag));return}
+  let best=null,bd=18*18;for(const s of c.series){if(s.type!=='dot'||s.tip===false)continue;for(const p of s.pts){const dx=M.X(p[0])-mx,dy=M.Y(p[1])-my,d=dx*dx+dy*dy;if(d<bd){bd=d;best={s,p}}}}
+  let t='';if(best)t=(best.s.name?esc(best.s.name)+': ':'')+(c.tip?c.tip(best.p,best.s):`${fmt(best.p[0])}, ${fmt(best.p[1])}`);else if(c.cursor&&mx>M.m.l&&mx<M.m.l+M.pw)t=c.cursor(M.inv(mx));
+  if(!t){tip.style.display='none';return}tip.innerHTML=t;tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(0,mx+12),el.clientWidth-tw)+'px';tip.style.top=Math.max(0,my-34)+'px'});
+ el.addEventListener('pointerleave',()=>{tip.style.display='none'});
+ el.addEventListener('pointerdown',e=>{if(!el._cfg?.onBrush)return;const r=el.getBoundingClientRect();drag=e.clientX-r.left;el.setPointerCapture(e.pointerId)});
+ el.addEventListener('pointerup',e=>{if(drag==null)return;const r=el.getBoundingClientRect(),mx=e.clientX-r.left,a=drag;drag=null;el.querySelector('.brush').style.display='none';if(Math.abs(mx-a)>6){const M=el._map;el._cfg.onBrush(M.inv(a),M.inv(mx))}});
+ el.addEventListener('dblclick',()=>el._cfg?.onBrush?.(null))}
+
+// ===================== data grid =====================
+function grid(el,cols,rows,onChange){
+ const render=()=>{el.innerHTML=`<table class="grid"><thead><tr><th>#</th>${cols().map(c=>`<th>${esc(c)}</th>`).join('')}<th>Use</th><th></th></tr></thead><tbody>${rows().map((r,i)=>`<tr class="${r.use===false?'off':''}"><td class="n">${i+1}</td>${cols().map((_,j)=>`<td><input inputmode="decimal" aria-label="row ${i+1} ${esc(cols()[j])}" data-r="${i}" data-c="${j}" value="${esc(r.v[j]??'')}"></td>`).join('')}<td class="c"><input type="checkbox" aria-label="use row ${i+1}" data-use="${i}" ${r.use===false?'':'checked'}></td><td class="c"><button class="x" data-del="${i}" aria-label="Delete row ${i+1}">×</button></td></tr>`).join('')}</tbody></table>`};
+ el.addEventListener('input',e=>{const t=e.target;if(t.dataset.r!=null){rows()[+t.dataset.r].v[+t.dataset.c]=t.value;onChange()}});
+ el.addEventListener('change',e=>{const t=e.target;if(t.dataset.use!=null){rows()[+t.dataset.use].use=t.checked;t.closest('tr').className=t.checked?'':'off';onChange()}});
+ el.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b){rows().splice(+b.dataset.del,1);render();onChange()}});
+ el.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t.dataset.r!=null){e.preventDefault();const n=el.querySelector(`[data-r="${+t.dataset.r+1}"][data-c="${t.dataset.c}"]`);if(n)n.focus();else{rows().push({v:[],use:true});render();onChange();el.querySelector(`[data-r="${+t.dataset.r+1}"][data-c="${t.dataset.c}"]`)?.focus()}}});
+ el.addEventListener('paste',e=>{const t=e.target;if(t.dataset.r==null)return;const txt=(e.clipboardData||window.clipboardData).getData('text');if(!/[\t\n]/.test(txt.trim()))return;e.preventDefault();
+  const lines=txt.replace(/\r/g,'').split('\n').filter((l,i,a)=>l.trim()!==''||i<a.length-1).filter(l=>l.trim()!=='');const r0=+t.dataset.r,c0=+t.dataset.c,nc=cols().length,R=rows();
+  lines.forEach((ln,i)=>{const cells=ln.split(/\t|;|,(?=\s*[-\d.])/);while(R.length<=r0+i)R.push({v:[],use:true});cells.forEach((v,j)=>{if(c0+j<nc)R[r0+i].v[c0+j]=v.trim()})});render();onChange()});
+ return render}
+
+// ===================== binding models =====================
+function solveFree(T,f){if(!(T>0))return 0;let lo=0,hi=T;for(let i=0;i<64;i++){const m=(lo+hi)/2;if(f(m)>T)hi=m;else lo=m}return(lo+hi)/2}
+function speciate(model,Ht,Gt,K1,K2){
+ if(model==='11'){if(!(Ht>0&&Gt>0))return{h:Ht,g:Gt,c1:0,c2:0};const a=Ht+Gt+1/K1,c=2*Ht*Gt/(a+Math.sqrt(Math.max(0,a*a-4*Ht*Gt)));return{h:Ht-c,g:Gt-c,c1:c,c2:0}}
+ if(model==='12'){const g=solveFree(Gt,x=>{const h=Ht/(1+K1*x+K1*K2*x*x);return x+K1*h*x+2*K1*K2*h*x*x});const h=Ht/(1+K1*g+K1*K2*g*g);return{h,g,c1:K1*h*g,c2:K1*K2*h*g*g}}
+ const h=solveFree(Ht,x=>{const g=Gt/(1+K1*x+K1*K2*x*x);return x+K1*x*g+2*K1*K2*x*x*g});const g=Gt/(1+K1*h+K1*K2*h*h);return{h,g,c1:K1*h*g,c2:K1*K2*h*h*g}}
+const X2=m=>m==='12'?'HG₂':'H₂G';
+function titCols(T,model){const n2=model!=='11';
+ if(T.tech==='nmr')return[{n:'δ free',mode:T.free,vals:T.free==='fixed'?String(T.freeV).split(/[,;\s]+/).map(Number):null},{n:'δ HG',mode:'fit'},...(n2?[{n:'δ '+X2(model),mode:'fit'}]:[])];
+ return[{n:'ε H',mode:T.eH,vals:String(T.eHv).split(/[,;\s]+/).map(Number)},{n:'ε G',mode:T.eG,vals:String(T.eGv).split(/[,;\s]+/).map(Number)},{n:'ε HG',mode:'fit'},...(n2?[{n:'ε '+X2(model),mode:'fit'}]:[])]}
+function basis(T,model,sp,H,G){const n2=model!=='11';
+ if(T.tech==='nmr'){if(T.obs==='H')return[sp.h/H,sp.c1/H,...(n2?[(model==='12'?sp.c2:2*sp.c2)/H]:[])];return[sp.g/G,sp.c1/G,...(n2?[(model==='12'?2*sp.c2:sp.c2)/G]:[])]}
+ const l=T.path||1;return[sp.h*l,sp.g*l,sp.c1*l,...(n2?[sp.c2*l]:[])]}
+function titPoints(T){const f=UF[T.unit]||1,pts=[],off=[];
+ T.rows.forEach((r,i)=>{const H=num(r.v[0])*f,G=num(r.v[1])*f;if(!(H>=0&&G>=0))return;if(T.tech==='nmr'&&!((T.obs==='H'?H:G)>0))return;const y=[];for(let j=0;j<T.ny;j++)y.push(num(r.v[2+j]));if(!y.some(isFinite))return;(r.use===false?off:pts).push({i,H,G,y})});return{pts,off}}
+function titFixed(T,cols,pts){// fixed value per (col, signal)
+ return cols.map(c=>{if(c.mode==='fit')return null;if(c.mode==='zero')return Array(T.ny).fill(0);
+  if(c.mode==='first'){return Array.from({length:T.ny},(_,j)=>{let best=null;for(const p of pts){if(!isFinite(p.y[j]))continue;const t=T.titrant==='G'?p.G:p.H;if(!best||t<best.t)best={t,y:p.y[j]}}return best?best.y:NaN})}
+  return Array.from({length:T.ny},(_,j)=>{const v=c.vals?.[j];return isFinite(v)?v:(isFinite(c.vals?.[0])?c.vals[0]:0)})})}
+function titEval(T,model,lk,pts,cols,fixed){const K1=10**lk[0],K2=model==='11'?0:10**lk[1];
+ const B=pts.map(p=>basis(T,model,speciate(model,p.H,p.G,K1,K2),p.H,p.G));let ssr=0,N=0;const per=[];
+ for(let j=0;j<T.ny;j++){const X=[],y=[],idx=[];pts.forEach((p,k)=>{if(!isFinite(p.y[j]))return;let yy=p.y[j];const xr=[];cols.forEach((c,ci)=>{if(c.mode==='fit')xr.push(B[k][ci]);else yy-=fixed[ci][j]*B[k][ci]});X.push(xr);y.push(yy);idx.push(k)});
+  if(!idx.length){per.push({c:[],r:[],idx});continue}const L=lsq(X,y);for(const v of L.r)ssr+=v*v;N+=L.r.length;per.push({c:L.c,r:L.r,idx})}
+ return{ssr,N,per,B}}
+function coefFull(cols,fixed,per,j){let k=0;return cols.map((c,ci)=>c.mode==='fit'?per[j].c[k++]:fixed[ci][j])}
+
+function fitTit(T,model){const {pts,off}=titPoints(T);const cols=titCols(T,model),fixed=titFixed(T,cols,pts);const nK=model==='11'?1:2;
+ const nfit=cols.filter(c=>c.mode==='fit').length;let Nobs=0;pts.forEach(p=>p.y.forEach(v=>{if(isFinite(v))Nobs++}));const P=nK+nfit*T.ny;
+ if(pts.length<4||Nobs<=P)return{err:`Need more data: ${pts.length} usable points for ${P} parameters.`,pts,off};
+ const lo=isFinite(T.lo)?T.lo:0,hi=isFinite(T.hi)&&T.hi>lo?T.hi:lo+8;const f=lk=>titEval(T,model,lk,pts,cols,fixed).ssr;let best=null,profile=null;
+ if(nK===1){profile=[];const st=0.02;for(let l=lo;l<=hi+1e-9;l+=st){const s=f([l]);profile.push([l,s]);if(!best||s<best.s)best={l:[l],s}}best.l=[golden(x=>f([x]),Math.max(lo,best.l[0]-st),Math.min(hi,best.l[0]+st))]}
+ else{const n=31;for(let a=0;a<n;a++)for(let b=0;b<n;b++){const l=[lo+(hi-lo)*a/(n-1),lo+(hi-lo)*b/(n-1)];const s=f(l);if(!best||s<best.s)best={l,s}}best.l=nelder(x=>f(x.map(v=>Math.min(hi+1,Math.max(lo-1,v)))),best.l,[.15,.15]).map(v=>Math.min(hi+1,Math.max(lo-1,v)))}
+ const lk=best.l,E=titEval(T,model,lk,pts,cols,fixed);
+ // Jacobian
+ const pred=lk2=>{const B=pts.map(p=>basis(T,model,speciate(model,p.H,p.G,10**lk2[0],model==='11'?0:10**lk2[1]),p.H,p.G));const out=[];for(let j=0;j<T.ny;j++){const cf=coefFull(cols,fixed,E.per,j);for(const k of E.per[j].idx)out.push(B[k].reduce((s,b,i)=>s+b*cf[i],0))}return out};
+ const Jc=[];for(let i=0;i<nK;i++){const h=1e-4,a=lk.slice(),b=lk.slice();a[i]+=h;b[i]-=h;const pa=pred(a),pb=pred(b);Jc.push(pa.map((v,k)=>(v-pb[k])/(2*h)))}
+ const Ntot=E.N;let off0=0;for(let j=0;j<T.ny;j++){const idx=E.per[j].idx;cols.forEach((c,ci)=>{if(c.mode!=='fit')return;const col=Array(Ntot).fill(0);idx.forEach((k,q)=>col[off0+q]=E.B[k][ci]);Jc.push(col)});off0+=idx.length}
+ const dof=Ntot-P,s2=dof>0?E.ssr/dof:NaN,cov=dof>0?covFromJ(Jc,s2):null,se=cov?cov.map((r,i)=>Math.sqrt(Math.max(0,r[i]))):Array(P).fill(NaN);
+ let sst=0;for(let j=0;j<T.ny;j++){const v=pts.map(p=>p.y[j]).filter(isFinite),m=v.reduce((a,b)=>a+b,0)/v.length;v.forEach(x=>sst+=(x-m)**2)}
+ const rec=T.titrant==='G'?'H':'G';let sat=0;pts.forEach(p=>{const sp=speciate(model,p.H,p.G,10**lk[0],model==='11'?0:10**lk[1]);const tot=rec==='H'?p.H:p.G,fr=tot>0?1-(rec==='H'?sp.h:sp.g)/tot:0;if(fr>sat)sat=fr});
+ const edge=lk.some(v=>v<=lo+0.03||v>=hi-0.03);
+ return{model,lk,ssr:E.ssr,N:Ntot,P,dof,rmse:dof>0?Math.sqrt(E.ssr/dof):NaN,r2:1-E.ssr/sst,se,per:E.per,cols,fixed,pts,off,profile,sat,edge,
+  aicc:Ntot*Math.log(E.ssr/Ntot)+2*P+(Ntot-P-1>0?2*P*(P+1)/(Ntot-P-1):Infinity)}}
+
+// ===================== titration view =====================
+const tit=()=>S.tit;
+function titHeaders(){const T=tit(),u=T.unit;return[`[${T.nH}]₀ (${u})`,`[${T.nG}]₀ (${u})`,...Array.from({length:T.ny},(_,j)=>T.yn[j]||(T.tech==='nmr'?`δ${sub(j+1)} (ppm)`:`A${sub(j+1)}`))]}
+const titGrid=grid($('#titGrid'),titHeaders,()=>tit().rows,()=>{save();schedule('tit')});
+let lastTit=null;
+function runTit(){const T=tit();const r=fitTit(T,T.model);lastTit=r;const rd=$('#titReadout'),st=$('#titStatus');
+ const tN=T.titrant==='G'?T.nG:T.nH,rN=T.titrant==='G'?T.nH:T.nG,u=T.unit,f=UF[u];
+ if(r.err){rd.innerHTML=`<div class="hero"><div class="l">Binding constant</div><div class="k">—</div></div>`;st.innerHTML=`<span class="chip bad">${esc(r.err)}</span>`;['#titIso','#titRes','#titSp','#titProf'].forEach(s=>chart($(s),{series:[]}));$('#titPar').innerHTML='';return}
+ const K1=10**r.lk[0],K1se=K1*LN10*r.se[0],two=T.model!=='11',K2=two?10**r.lk[1]:NaN,K2se=two?K2*LN10*r.se[1]:NaN,dG=-R*T.T*Math.log(K1)/1000;
+ const kd=1/K1/f;
+ rd.innerHTML=`<div class="hero"><div class="l">${two?'K₁':'K<sub>a</sub>'} (${T.nH}·${T.nG})</div><div class="k">${fmt(K1,4)} <span class="pm">± ${fmt(K1se,2)}</span> <span class="u">M⁻¹</span></div></div>`+
+ (two?`<div class="hero"><div class="l">K₂ (${T.model==='12'?'HG + G':'HG + H'})</div><div class="k">${fmt(K2,4)} <span class="pm">± ${fmt(K2se,2)}</span> <span class="u">M⁻¹</span></div></div>`:'')+
+ `<div class="mini"><div class="l">log K${two?'₁':''}</div><div class="k">${fx(r.lk[0],2)} ± ${fx(r.se[0],2)}</div></div>`+
+ `<div class="mini"><div class="l">K<sub>d</sub>${two?'₁':''} = 1/K</div><div class="k">${fmt(kd,3)} ${u}</div></div>`+
+ `<div class="mini"><div class="l">ΔG°${two?'₁':''}</div><div class="k">${fx(dG,2)} kJ/mol</div></div>`+
+ (two?`<div class="mini"><div class="l">α = 4K₂/K₁</div><div class="k">${fmt(4*K2/K1,3)}</div></div>`:'');
+ const chips=[`<span class="chip">N = ${r.N} (${r.pts.length} points${T.ny>1?' × '+T.ny+' signals':''})</span>`,`<span class="chip">RMSE ${fmt(r.rmse,3)}${T.tech==='nmr'?' ppm':''}</span>`,`<span class="chip">R² ${fx(r.r2,5)}</span>`,`<span class="chip ${r.sat<0.5?'warn':'ok'}">max ${fx(r.sat*100,0)} % of ${esc(rN)} bound</span>`];
+ if(r.sat<0.5)chips.push(`<span class="chip warn">Below 50 % saturation: K poorly defined; add more ${esc(tN)}</span>`);
+ if(r.edge)chips.push(`<span class="chip warn">Optimum at the edge of the log K search range; widen it</span>`);
+ if(isFinite(r.se[0])&&r.se[0]>0.3)chips.push(`<span class="chip warn">Large uncertainty in K</span>`);
+ st.innerHTML=chips.join('');
+ // curves along the experimental path
+ const rec=T.titrant==='G'?'H':'G',eq=p=>{const t=T.titrant==='G'?p.G:p.H,o=T.titrant==='G'?p.H:p.G;return o>0?t/o:NaN};
+ const sorted=[...r.pts].sort((a,b)=>eq(a)-eq(b));const path=[];for(let k=0;k<sorted.length;k++){const a=sorted[k],b=sorted[k+1];path.push(a);if(b)for(let s=1;s<16;s++){const w=s/16;path.push({H:a.H+(b.H-a.H)*w,G:a.G+(b.G-a.G)*w})}}
+ const K2v=two?K2:0;const isN=T.tech==='nmr';
+ const series=[];const ref=j=>isN?coefFull(r.cols,r.fixed,r.per,j)[0]:0;
+ for(let j=0;j<T.ny;j++){const cf=coefFull(r.cols,r.fixed,r.per,j),col=COL[j%8],nm=T.yn[j]||(isN?'δ'+sub(j+1):'A'+sub(j+1)),d0=ref(j);
+  series.push({type:'line',color:col,name:nm,noLegend:true,pts:path.map(p=>{const sp=speciate(T.model,p.H,p.G,K1,K2v);return[eq(p),basis(T,T.model,sp,p.H,p.G).reduce((s,b,i)=>s+b*cf[i],0)-d0]})});
+  series.push({type:'dot',color:col,name:nm,pts:[...r.pts.map(p=>[eq(p),p.y[j]-d0,{i:p.i}]),...r.off.map(p=>[eq(p),p.y[j]-d0,{i:p.i,off:true}])]})}
+ $('#titIsoS').textContent=isN?`Δδ = δobs − δfree (ppm) vs equivalents of ${tN}; lines = fit.`:`Absorbance vs equivalents of ${tN}; lines = fit.`;
+ chart($('#titIso'),{series,xl:`Equivalents ${tN}/${rN}`,yl:isN?'Δδ (ppm)':'Absorbance',x0:0,legend:'titIsoL',tip:(p)=>`${fx(p[0],2)} equiv, ${isN?'Δδ '+fx(p[1],4)+' ppm':'A '+fx(p[1],4)} (row ${p[2].i+1})`});
+ const rs=[];for(let j=0;j<T.ny;j++){rs.push({type:'dot',color:COL[j%8],name:T.yn[j]||'signal '+(j+1),pts:r.per[j].idx.map((k,q)=>[eq(r.pts[k]),r.per[j].r[q],{i:r.pts[k].i}])})}
+ chart($('#titRes'),{series:rs,xl:`Equivalents ${tN}`,yl:isN?'Residual (ppm)':'Residual (A)',zero:true,x0:0,tip:p=>`${fx(p[0],2)} equiv, ${fmt(p[1],3)} (row ${p[2].i+1})`});
+ // speciation of the receptor (NMR: observed species)
+ const sv=isN?T.obs:rec,svN=sv==='H'?T.nH:T.nG;$('#titSpT').textContent=`Speciation of ${svN}`;$('#titSpS').textContent=`Fraction of ${svN} in each state along the titration.`;
+ const fr=p=>{const sp=speciate(T.model,p.H,p.G,K1,K2v),tot=sv==='H'?p.H:p.G;if(!(tot>0))return[NaN,NaN,NaN];const n2=sv==='H'?(T.model==='21'?2:1):(T.model==='12'?2:1);return[(sv==='H'?sp.h:sp.g)/tot,sp.c1/tot,n2*sp.c2/tot]};
+ const sps=[{type:'line',color:'var(--s1)',name:'free '+svN,pts:path.map(p=>[eq(p),fr(p)[0]])},{type:'line',color:'var(--s2)',name:'in HG',pts:path.map(p=>[eq(p),fr(p)[1]])}];if(two)sps.push({type:'line',color:'var(--s3)',name:'in '+X2(T.model),pts:path.map(p=>[eq(p),fr(p)[2]])});
+ chart($('#titSp'),{series:sps,xl:`Equivalents ${tN}`,yl:'Fraction',yr:[-0.03,1.03],x0:0,legend:'titSpL'});
+ $('#titProfCard').hidden=!r.profile;if(r.profile){const pr=r.profile.map(p=>[p[0],Math.log10(p[1])]);chart($('#titProf'),{series:[{type:'line',color:'var(--s1)',pts:pr},{type:'dot',color:'var(--acc)',name:'minimum',pts:[[r.lk[0],Math.log10(r.ssr)]],tip:false}],bands:isFinite(r.se[0])?[{a:r.lk[0]-r.se[0],b:r.lk[0]+r.se[0]}]:[],xl:'trial log₁₀ K',yl:'log₁₀ SSR',tightX:true})}
+ // parameter table
+ let k=r.lk.length,h=`<table class="res"><thead><tr><th>Parameter</th><th>Value</th><th>± SE</th></tr></thead><tbody>`;
+ h+=`<tr><td>log K${two?'₁':''}</td><td>${fx(r.lk[0],3)}</td><td>${fx(r.se[0],3)}</td></tr><tr><td>K${two?'₁':'a'} (M⁻¹)</td><td>${fmt(K1,4)}</td><td>${fmt(K1se,2)}</td></tr>`;
+ if(two)h+=`<tr><td>log K₂</td><td>${fx(r.lk[1],3)}</td><td>${fx(r.se[1],3)}</td></tr><tr><td>K₂ (M⁻¹)</td><td>${fmt(K2,4)}</td><td>${fmt(K2se,2)}</td></tr>`;
+ const scale=isN?1:1;for(let j=0;j<T.ny;j++){const nm=T.yn[j]||(isN?'δ'+sub(j+1):'A'+sub(j+1));const cf=coefFull(r.cols,r.fixed,r.per,j);let kk=k;
+  r.cols.forEach((c,ci)=>{const fit=c.mode==='fit';const se=fit?r.se[kk++]:NaN;h+=`<tr><td>${esc(nm)}: ${c.n}${isN?' (ppm)':' (M⁻¹cm⁻¹)'}${fit?'':' <span class="note">fixed</span>'}</td><td>${isN?fx(cf[ci],4):fmt(cf[ci]*scale,4)}</td><td>${fit?(isN?fx(se,4):fmt(se,2)):''}</td></tr>`});
+  k=kk;if(isN){h+=`<tr><td>${esc(nm)}: Δδ HG = δHG − δfree (ppm)</td><td>${fx(cf[1]-cf[0],4)}</td><td></td></tr>`;if(two)h+=`<tr><td>${esc(nm)}: Δδ ${X2(T.model)} (ppm)</td><td>${fx(cf[2]-cf[0],4)}</td><td></td></tr>`}}
+ h+=`<tr><td>SSR</td><td>${fmt(r.ssr,4)}</td><td></td></tr><tr><td>Degrees of freedom (N − p)</td><td>${r.dof}</td><td></td></tr></tbody></table>`;$('#titPar').innerHTML=h}
+function compareTit(){const T=tit(),res=['11','12','21'].map(m=>fitTit(T,m));const ok=res.filter(r=>!r.err);if(!ok.length){$('#titCmp').innerHTML='<p class="msg bad">Not enough data to fit.</p>';return}
+ const amin=Math.min(...ok.map(r=>r.aicc)),wsum=ok.reduce((s,r)=>s+Math.exp(-(r.aicc-amin)/2),0),r1=res[0];
+ $('#titCmp').innerHTML=`<table class="res"><thead><tr><th>Model</th><th>K₁ (M⁻¹)</th><th>K₂ (M⁻¹)</th><th>p</th><th>SSR</th><th>RMSE</th><th>AICc</th><th>Weight</th><th>F-test vs 1:1</th></tr></thead><tbody>${res.map(r=>{const nm={'11':'1:1','12':'1:2 (HG₂)','21':'2:1 (H₂G)'}[r.model||'11'];if(r.err)return `<tr><td>${nm}</td><td colspan="8">${esc(r.err)}</td></tr>`;
+  let ft='';if(r.model!=='11'&&!r1.err){const d1=r.P-r1.P,F=((r1.ssr-r.ssr)/d1)/(r.ssr/r.dof);ft=`F = ${fmt(F,3)}, p = ${fmt(fP(F,d1,r.dof),2)}`}
+  return `<tr class="${r.aicc===amin?'best':''}"><td>${nm}</td><td>${fmt(10**r.lk[0],3)}</td><td>${r.lk[1]!=null?fmt(10**r.lk[1],3):''}</td><td>${r.P}</td><td>${fmt(r.ssr,3)}</td><td>${fmt(r.rmse,3)}</td><td>${fx(r.aicc,1)}</td><td>${fx(Math.exp(-(r.aicc-amin)/2)/wsum*100,0)} %</td><td>${ft}</td></tr>`}).join('')}</tbody></table><p class="note">Bold = lowest AICc. Switch the model buttons above to inspect each fit's residuals and speciation.</p>`}
+function titExample(k){const T=tit();
+ if(k==='nmr11')Object.assign(T,{tech:'nmr',model:'11',titrant:'G',obs:'H',unit:'mM',free:'fit',ny:1,yn:[],lo:0,hi:7,rows:mkRows(NMR11.H,NMR11.G,NMR11.y)});
+ if(k==='uv11'){const g=gauss(7),H=Array(12).fill(20),G=[0,5,10,20,30,45,60,80,100,130,160,200],K=1.2e4,eps=[[8000,15000],[12000,4000]];const Y=eps.map(e=>G.map(gg=>{const sp=speciate('11',20e-6,gg*1e-6,K,0);return +(e[0]*sp.h+e[1]*sp.c1+0.002*g()).toFixed(4)}));Object.assign(T,{tech:'uv',model:'11',titrant:'G',unit:'µM',path:1,eH:'fit',eG:'zero',ny:2,yn:['A 318 nm','A 352 nm'],lo:0,hi:8,rows:mkRows(H,G,Y)})}
+ if(k==='nmr12'){const g=gauss(11),G=[0,.25,.5,1,1.5,2,3,4,5,6,8,10,12,15,20],H=G.map(()=>1);const Y=[G.map(gg=>{const sp=speciate('12',1e-3,gg*1e-3,5000,800);return +((7.10*sp.h+7.65*sp.c1+7.35*sp.c2)/1e-3+0.002*g()).toFixed(4)})];Object.assign(T,{tech:'nmr',model:'11',titrant:'G',obs:'H',unit:'mM',free:'fit',ny:1,yn:[],lo:0,hi:7,rows:mkRows(H,G,Y)})}
+ $('#titCmp').innerHTML='';refreshAll()}
+
+// ===================== spectra =====================
+let SPEC={list:[],conc:null,view:null,vals:null};
+function parseNums(txt){const rows=[];for(const ln of txt.split(/\r?\n/)){const t=ln.trim();if(!t)continue;let parts;if(t.includes('\t'))parts=t.split('\t');else if(t.includes(';'))parts=t.split(';').map(s=>s.replace(',','.'));else if(t.includes(','))parts=t.split(',');else parts=t.split(/\s+/);const n=parts.map(s=>s.trim()).filter(s=>s!=='').map(Number);if(n.length&&n.every(isFinite))rows.push(n)}return rows}
+function parseJcamp(txt,name){const lab={};const lines=txt.split(/\r?\n/);let i=0,data=[];
+ for(;i<lines.length;i++){const m=lines[i].match(/^##\s*([^=]+)=\s*(.*)$/);if(m){const k=m[1].trim().toUpperCase().replace(/[\s_-]/g,'');lab[k]=m[2].trim();if(k==='XYDATA'||k==='XYPOINTS'||k==='PEAKTABLE'){i++;break}}}
+ const typ=(lab.XYDATA||lab.XYPOINTS||lab.PEAKTABLE||'');if(!typ)throw new Error(name+': no XYDATA block (NTUPLES files are not supported; export as XY text)');
+ const block=[];for(;i<lines.length;i++){if(/^##/.test(lines[i]))break;const t=lines[i].replace(/\$\$.*$/,'').trim();if(t)block.push(t)}
+ const xf=+(lab.XFACTOR||1),yf=+(lab.YFACTOR||1);let xs=[],ys=[];
+ if(/X\+\+/.test(typ)){let prevDif=false;for(const ln of block){const tok=ln.match(/[+-]?\d*\.?\d+(?:[eE][+-]?\d+)?|[@A-Za-s%]\d*/g)||[];if(!tok.length)continue;const vals=[];let last=null,dif=false;
+   for(let k=1;k<tok.length;k++){const t=tok[k],ch=t[0],rest=t.slice(1);let v;
+    if(/[@A-I]/.test(ch)){v=+((ch==='@'?0:ch.charCodeAt(0)-64)+rest);vals.push(v);last=v;dif=false}
+    else if(/[a-i]/.test(ch)){v=-+((ch.charCodeAt(0)-96)+rest);vals.push(v);last=v;dif=false}
+    else if(/[%J-R]/.test(ch)){v=last+ +((ch==='%'?0:ch.charCodeAt(0)-73)+rest);vals.push(v);last=v;dif=true}
+    else if(/[j-r]/.test(ch)){v=last- +((ch.charCodeAt(0)-105)+rest);vals.push(v);last=v;dif=true}
+    else if(/[S-Zs]/.test(ch)){const n=+((ch==='s'?9:ch.charCodeAt(0)-82)+rest);for(let q=1;q<n;q++){if(dif){last=last+(vals[vals.length-1]-vals[vals.length-2]);vals.push(last)}else vals.push(last)}}
+    else{v=+t;vals.push(v);last=v;dif=false}}
+   if(prevDif&&ys.length)vals.shift();ys.push(...vals);prevDif=dif}
+  const n=ys.length,fx0=+lab.FIRSTX,lx=+lab.LASTX;xs=ys.map((_,k)=>(fx0+(lx-fx0)*k/(n-1)));ys=ys.map(v=>v*yf)}
+ else{const nums=block.join(' ').split(/[\s,;]+/).filter(Boolean).map(Number);for(let k=0;k+1<nums.length;k+=2){xs.push(nums[k]*xf);ys.push(nums[k+1]*yf)}}
+ const xu=(lab.XUNITS||'').toUpperCase(),of=+(lab['.OBSERVEFREQUENCY']||lab.OBSERVEFREQUENCY||0);if(xu==='HZ'&&of>0)xs=xs.map(v=>v/of);
+ return[{name,x:xs,y:ys}]}
+function parseSpectrum(txt,name){if(/^\s*##/.test(txt))return parseJcamp(txt,name);const rows=parseNums(txt);if(!rows.length)throw new Error(name+': no numeric data found');
+ const cnt={};rows.forEach(r=>cnt[r.length]=(cnt[r.length]||0)+1);const nc=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];const R2=rows.filter(r=>r.length===nc);
+ if(nc===1){const m=txt.match(/LEFT\s*=\s*([-\d.]+)\s*ppm.*?RIGHT\s*=\s*([-\d.]+)\s*ppm/is);if(!m)throw new Error(name+': single column without LEFT/RIGHT ppm header');const L=+m[1],Rr=+m[2],n=R2.length;return[{name,x:R2.map((_,k)=>L+(Rr-L)*k/(n-1)),y:R2.map(r=>r[0])}]}
+ if(nc===2)return[{name,x:R2.map(r=>r[0]),y:R2.map(r=>r[1])}];
+ return Array.from({length:nc-1},(_,j)=>({name:`${name} [col ${j+2}]`,x:R2.map(r=>r[0]),y:R2.map(r=>r[j+1])}))}
+async function loadFiles(files){const msg=$('#specMsg');msg.className='msg';const arr=[...files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));const out=[],errs=[];
+ for(const f of arr){try{out.push(...parseSpectrum(await f.text(),f.name))}catch(e){errs.push(e.message)}}
+ if(out.length){SPEC.list=SPEC.list.concat(out);SPEC.conc=null;SPEC.view=null}msg.textContent=(out.length?`Loaded ${out.length} spectra. `:'')+errs.join(' ');if(errs.length)msg.className='msg bad';renderSpec()}
+function demoSpectra(mode){const g=gauss(3),list=[];
+ if(mode==='nmr'){S.spec.mode='nmr';const n=Math.round((8.5-0)/0.0005);const xs=Array.from({length:n},(_,k)=>8.5-k*0.0005);
+  NMR11.G.forEach((gg,k)=>{const sp=speciate('11',0.5e-3,gg*1e-3,2500,0),f=sp.c1/0.5e-3,d1=7.25+0.62*f,d2=3.80-0.15*f,w=0.0025;const lor=(x,c,a)=>a*w*w/((x-c)**2+w*w);
+   const y=xs.map(x=>lor(x,d1-0.009,1)+lor(x,d1+0.009,1)+lor(x,d2,2)+lor(x,2.31,1.5*gg/0.5)+lor(x,0,0.5)+0.004*g());list.push({name:`titration_${String(k+1).padStart(2,'0')}.csv`,x:xs,y})});
+  SPEC.conc={unit:'mM',H:NMR11.H,G:NMR11.G};S.spec.method='mass';S.spec.win=[{a:7.95,b:7.15},{a:3.86,b:3.6}]}
+ else{S.spec.mode='uv';const xs=Array.from({length:401},(_,k)=>250+k*0.5),G=[0,5,10,20,30,45,60,80,100,130,160,200];
+  G.forEach((gg,k)=>{const sp=speciate('11',20e-6,gg*1e-6,1.2e4,0);const band=(x,c,s,e)=>e*Math.exp(-((x-c)**2)/(2*s*s));list.push({name:`uv_${String(k+1).padStart(2,'0')}.csv`,x:xs,y:xs.map(x=>sp.h*band(x,318,18,9000)+sp.c1*band(x,352,20,16000)+sp.h*band(x,270,10,6000)+sp.c1*band(x,268,10,7000)+0.0015*g())})});
+  SPEC.conc={unit:'µM',H:Array(12).fill(20),G};S.spec.win=[{a:318,b:318},{a:352,b:352}]}
+ SPEC.list=list;SPEC.view=null;$('#specMsg').className='msg';$('#specMsg').textContent=`Loaded ${list.length} synthetic spectra (concentrations travel with them when sent to the titration).`;syncBinds();save();renderSpec()}
+function extract(s,w,mode){const lo=Math.min(w.a,w.b),hi=Math.max(w.a,w.b),x=s.x,y=s.y;
+ if(mode==='uv'){if(hi-lo<1e-12){for(let k=0;k+1<x.length;k++){const a=x[k],b=x[k+1];if((a-lo)*(b-lo)<=0){return a===b?y[k]:y[k]+(y[k+1]-y[k])*(lo-a)/(b-a)}}return NaN}let s2=0,n=0;for(let k=0;k<x.length;k++)if(x[k]>=lo&&x[k]<=hi){s2+=y[k];n++}return n?s2/n:NaN}
+ let bi=-1;for(let k=0;k<x.length;k++)if(x[k]>=lo&&x[k]<=hi&&(bi<0||y[k]>y[bi]))bi=k;if(bi<0)return NaN;
+ if(S.spec.method==='mass'){const thr=y[bi]*0.1;let sw=0,sx=0;for(let k=0;k<x.length;k++)if(x[k]>=lo&&x[k]<=hi&&y[k]>thr){sw+=y[k]-thr;sx+=(y[k]-thr)*x[k]}return sw>0?sx/sw:x[bi]}
+ if(S.spec.method==='cen'){const half=y[bi]/2;let k0=bi,k1=bi;while(k0>0&&y[k0-1]>half&&x[k0-1]>=lo&&x[k0-1]<=hi)k0--;while(k1<x.length-1&&y[k1+1]>half&&x[k1+1]>=lo&&x[k1+1]<=hi)k1++;let sw=0,sx=0;for(let k=k0;k<=k1;k++){sw+=y[k];sx+=y[k]*x[k]}return sw>0?sx/sw:x[bi]}
+ if(bi===0||bi===x.length-1)return x[bi];const y0=y[bi-1],y1=y[bi],y2=y[bi+1],den=y0-2*y1+y2;return den<0?x[bi]+0.5*(y0-y2)/den*(x[bi+1]-x[bi]):x[bi]}
+function renderSpec(){const mode=S.spec.mode,isN=mode==='nmr',L=SPEC.list,W=S.spec.win;
+ $('#winTitle').textContent=isN?'Peak windows':'Wavelengths';$('#winA').textContent=isN?'From (ppm)':'λ from (nm)';$('#winB').textContent=isN?'To (ppm)':'λ to (nm)';
+ $('#winHelp').textContent=isN?'One window per peak to track; it must contain only that peak (or multiplet) in every spectrum. For a doublet or other multiplet use the intensity-weighted centre. Zoom in by dragging, then “Add current view”.':'Enter the same value twice for a single wavelength, or a range to average over.';
+ $('#specList').innerHTML=L.map((s,k)=>`<div><span><span class="sw" style="background:${rampC(k,L.length)}"></span>${k+1}. ${esc(s.name)}</span><span><button class="x" data-up="${k}" aria-label="Move up">↑</button><button class="x" data-rm="${k}" aria-label="Remove">×</button></span></div>`).join('');
+ $('#winList').innerHTML=W.length?`<table class="res"><tbody>${W.map((w,k)=>`<tr><td><span class="sw" style="background:${COL[k%8]}"></span>${isN?'Window':'λ'} ${k+1}</td><td>${w.a===w.b?fx(w.a,1)+' nm':fx(Math.max(w.a,w.b),isN?3:1)+' – '+fx(Math.min(w.a,w.b),isN?3:1)}</td><td><button class="x" data-wrm="${k}" aria-label="Remove window">×</button></td></tr>`).join('')}</tbody></table>`:'<p class="note">No windows yet.</p>';
+ // values
+ SPEC.vals=W.map(w=>L.map(s=>extract(s,w,mode)));
+ // stacked chart
+ let xr=SPEC.view;if(!xr&&L.length){let a=Infinity,b=-Infinity;L.forEach(s=>{for(const v of s.x){if(v<a)a=v;if(v>b)b=v}});xr=[a,b]}
+ const off=S.spec.off,ser=[];let gmax=0;const lo=xr?Math.min(...xr):0,hi=xr?Math.max(...xr):1;
+ const scl=L.map(s=>{let m=0;for(let k=0;k<s.x.length;k++)if(s.x[k]>=lo&&s.x[k]<=hi&&Math.abs(s.y[k])>m)m=Math.abs(s.y[k]);if(m>gmax)gmax=m;return m||1});
+ L.forEach((s,k)=>{const sc=S.spec.norm?scl[k]:gmax||1,o=k*off;ser.push({type:'line',color:rampC(k,L.length),pts:s.x.map((x,q)=>[x,s.y[q]/sc+o]),w:1.2})});
+ const marks=[];W.forEach((w,j)=>{L.forEach((s,k)=>{const v=SPEC.vals[j][k];if(!isFinite(v))return;const sc=S.spec.norm?scl[k]:gmax||1;const yv=isN?interpY(s,v):v;marks.push([isN?v:(w.a+w.b)/2,yv/sc+k*off,{k,j,v}])})});
+ ser.push({type:'dot',color:'var(--acc)',r:3.5,name:'extracted',pts:marks});
+ chart($('#specFig'),{series:ser,xr,xrev:isN,noY:true,xl:isN?'δ (ppm)':'Wavelength (nm)',bands:W.map((w,k)=>({a:w.a===w.b?w.a-((hi-lo)/400):w.a,b:w.a===w.b?w.a+((hi-lo)/400):w.b,color:COL[k%8],op:.13})),
+  onBrush:(a,b)=>{SPEC.view=a==null?null:[Math.min(a,b),Math.max(a,b)];renderSpec()},cursor:x=>isN?`δ ${x.toFixed(4)} ppm`:`${x.toFixed(1)} nm`,tip:p=>`spectrum ${p[2].k+1}, ${isN?'δ '+p[2].v.toFixed(4)+' ppm':'A '+fmt(p[2].v,4)}`});
+ // tracking chart + table
+ const tr=W.map((w,j)=>({type:'dot',color:COL[j%8],name:isN?`window ${j+1}`:`λ ${j+1}`,pts:L.map((_,k)=>[k+1,isN?SPEC.vals[j][k]-SPEC.vals[j][0]:SPEC.vals[j][k]])}));
+ tr.forEach(s=>tr.push({type:'line',color:s.color,pts:s.pts,w:1.2,noLegend:true}));
+ chart($('#specTrack'),{series:tr,xl:'Spectrum #',yl:isN?'δ − δ(first) (ppm)':'Absorbance',legend:'specTrackL',tip:p=>`#${p[0]}: ${fmt(p[1],4)}`});
+ $('#specTable').innerHTML=W.length&&L.length?`<table class="res"><thead><tr><th>Spectrum</th>${W.map((w,j)=>`<th>${isN?'δ window '+(j+1)+' (ppm)':'A λ'+(j+1)}</th>`).join('')}</tr></thead><tbody>${L.map((s,k)=>`<tr><td>${k+1}. ${esc(s.name)}</td>${W.map((_,j)=>`<td>${isN?fx(SPEC.vals[j][k],4):fx(SPEC.vals[j][k],4)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:''}
+function interpY(s,x){for(let k=0;k+1<s.x.length;k++){const a=s.x[k],b=s.x[k+1];if((a-x)*(b-x)<=0)return a===b?s.y[k]:s.y[k]+(s.y[k+1]-s.y[k])*(x-a)/(b-a)}return 0}
+function rampC(k,n){const L=['#84b9f3','#6aabf1','#519ced','#338ced','#257de0','#2370cd','#1b64be','#1757ac','#0f4a96','#0e3d7e'],D=['#1757ac','#1b64be','#2370cd','#257de0','#338ced','#519ced','#6aabf1','#84b9f3','#9dc8f7','#cce3fd'];const r=isDark()?D:L;return r[Math.round(n>1?k/(n-1)*(r.length-1):r.length-1)]}
+function specSend(to){const L=SPEC.list,W=S.spec.win,isN=S.spec.mode==='nmr';const msg=$('#specMsg');if(!L.length||!W.length){msg.className='msg bad';msg.textContent='Load spectra and add at least one window first.';return}
+ if(to==='tit'){const T=tit();T.tech=S.spec.mode;T.ny=W.length;T.yn=W.map((w,j)=>isN?`δ ${fx((w.a+w.b)/2,2)}`:(w.a===w.b?`A ${fx(w.a,0)} nm`:`A ${fx(Math.min(w.a,w.b),0)}–${fx(Math.max(w.a,w.b),0)}`));
+  while(T.rows.length<L.length)T.rows.push({v:[],use:true});T.rows.length=Math.max(L.length,0);if(SPEC.conc){T.unit=SPEC.conc.unit;T.titrant='G';T.obs='H'}
+  L.forEach((_,k)=>{const r=T.rows[k];if(SPEC.conc){r.v[0]=String(SPEC.conc.H[k]);r.v[1]=String(SPEC.conc.G[k])}W.forEach((_,j)=>{const v=SPEC.vals[j][k];r.v[2+j]=isFinite(v)?String(+v.toFixed(isN?5:5)):''});r.v.length=2+W.length});
+  if(!SPEC.conc)msg.textContent='Signals sent. Enter the matching concentrations in the titration table.';location.hash='titration'}
+ else{const J=S.job;J.tech=S.spec.mode;while(J.rows.length<L.length)J.rows.push({v:['','',''],use:true});J.rows.length=L.length;L.forEach((_,k)=>{const v=SPEC.vals[0][k];J.rows[k].v[2]=isFinite(v)?String(+v.toFixed(5)):''});location.hash='job'}
+ save();refreshAll()}
+
+// ===================== ITC =====================
+function itcModel(lk,n,P,V0,X0){const K=10**lk;let Qp=0;return P.map(p=>{const Mt=p.Mt,r=p.Xt/(n*Mt),A=1+r+1/(n*K*Mt);const Q=n*Mt*V0/2*(4*r/(A+Math.sqrt(Math.max(0,A*A-4*r))));const dQ=Q+p.dv/V0*(Q+Qp)/2-Qp;Qp=Q;return[dQ,X0*p.dv]})}
+function itcPoints(I){const V0=I.V0*1e-6,M0=I.M0*1e-3,X0=I.X0*1e-3;let cum=0;const P=[];I.rows.forEach((r,i)=>{const dv=num(r.v[0])*1e-6;if(!(dv>0))return;cum+=dv;const q=num(r.v[1]);let qc=NaN;if(isFinite(q)){qc=I.qu==='µcal'?q*1e-6:I.qu==='µJ'?q*1e-6/CAL:I.qu==='kcal'?q*1e3*X0*dv:q*1e3/CAL*X0*dv}
+  P.push({i,dv,cum,Mt:M0*(1-cum/(2*V0))/(1+cum/(2*V0)),Xt:X0*(cum/V0)*(1-cum/(2*V0)),q:qc,use:r.use!==false&&isFinite(qc)})});return{P,V0,M0,X0}}
+function fitItc(I){const {P,V0,M0,X0}=itcPoints(I);const U=P.filter(p=>p.use);const np=(I.fixN?1:2)+(I.off?2:1);if(!(V0>0&&M0>0&&X0>0))return{err:'Enter cell volume and both concentrations.',P};if(U.length<=np)return{err:'Need more injections.',P};
+ const ev=(lk,n)=>{const B=itcModel(lk,n,P,V0,X0);const X=[],y=[];P.forEach((p,k)=>{if(!p.use)return;X.push(I.off?B[k]:[B[k][0]]);y.push(p.q)});const L=lsq(X,y);return{ssr:L.r.reduce((s,v)=>s+v*v,0),c:L.c,r:L.r,B}};
+ let best=null;const nn=I.fixN?[1]:Array.from({length:45},(_,k)=>0.3+k*0.05);for(let lk=1;lk<=9.001;lk+=0.1)for(const n of nn){const s=ev(lk,n).ssr;if(!best||s<best.s)best={p:[lk,n],s}}
+ let p=I.fixN?[golden(x=>ev(x,1).ssr,best.p[0]-0.1,best.p[0]+0.1),1]:nelder(x=>x[1]>0.01?ev(x[0],x[1]).ssr:1e99,best.p,[0.1,0.05]);
+ const E=ev(p[0],p[1]);const nl=I.fixN?1:2,Pn=nl+E.c.length,dof=U.length-Pn,s2=dof>0?E.ssr/dof:NaN;
+ const pred=(lk,n)=>{const B=itcModel(lk,n,P,V0,X0);return P.filter(q=>q.use).map((q,k)=>{const b=B[P.indexOf(q)];return b[0]*E.c[0]+(I.off?b[1]*E.c[1]:0)})};
+ const J=[];const h=1e-4;{const a=pred(p[0]+h,p[1]),b=pred(p[0]-h,p[1]);J.push(a.map((v,k)=>(v-b[k])/(2*h)))}if(!I.fixN){const a=pred(p[0],p[1]+h),b=pred(p[0],p[1]-h);J.push(a.map((v,k)=>(v-b[k])/(2*h)))}
+ const Bu=P.map((q,k)=>q.use?E.B[k]:null).filter(Boolean);J.push(Bu.map(b=>b[0]));if(I.off)J.push(Bu.map(b=>b[1]));
+ const cov=dof>0?covFromJ(J,s2):null,se=cov?cov.map((r,i)=>Math.sqrt(Math.max(0,r[i]))):Array(Pn).fill(NaN);
+ return{lk:p[0],n:p[1],dH:E.c[0],off:I.off?E.c[1]:0,se,ssr:E.ssr,dof,N:U.length,P,V0,M0,X0,B:E.B,edge:p[0]<1.1||p[0]>8.9}}
+function runItc(){const I=S.itc,r=fitItc(I),rd=$('#itcReadout'),st=$('#itcStatus');
+ if(r.err){rd.innerHTML=`<div class="hero"><div class="l">K</div><div class="k">—</div></div>`;st.innerHTML=`<span class="chip bad">${esc(r.err)}</span>`;chart($('#itcIso'),{series:[]});chart($('#itcRes'),{series:[]});$('#itcPar').innerHTML='';return}
+ const K=10**r.lk,Kse=K*LN10*r.se[0],nse=I.fixN?NaN:r.se[1],k0=I.fixN?1:2,dHk=r.dH/1000,dHse=r.se[k0]/1000,dG=-R*I.T*Math.log(K)/1000/CAL,TdS=dHk-dG,c=r.n*K*r.M0;
+ rd.innerHTML=`<div class="hero"><div class="l">K<sub>a</sub></div><div class="k">${fmt(K,3)} <span class="pm">± ${fmt(Kse,2)}</span> <span class="u">M⁻¹</span></div></div><div class="hero"><div class="l">ΔH°</div><div class="k">${fx(dHk,2)} <span class="pm">± ${fx(dHse,2)}</span> <span class="u">kcal/mol</span></div></div>`+
+  `<div class="mini"><div class="l">n (sites)</div><div class="k">${fx(r.n,3)}${I.fixN?' (fixed)':' ± '+fx(nse,3)}</div></div><div class="mini"><div class="l">ΔG°</div><div class="k">${fx(dG,2)} kcal/mol</div></div><div class="mini"><div class="l">−TΔS°</div><div class="k">${fx(-TdS,2)} kcal/mol</div></div><div class="mini"><div class="l">c = nK[M]₀</div><div class="k">${fmt(c,3)}</div></div>`;
+ const ch=[`<span class="chip">${r.N} injections fitted</span>`,`<span class="chip ${c<1||c>1000?'warn':c<5||c>500?'warn':'ok'}">c = ${fmt(c,3)} ${c<1?'— too low: K and ΔH are correlated':c>1000?'— too high: only a lower bound on K':c<5||c>500?'— outside the ideal 10–500':'— good window'}</span>`];if(r.edge)ch.push('<span class="chip warn">log K at the edge of the 1–9 search range</span>');st.innerHTML=ch.join('');
+ const ratio=r.P.map(p=>p.Xt/p.Mt),norm=(q,p)=>q/(r.X0*p.dv)/1000;
+ const fitN=r.P.map((p,k)=>[ratio[k],norm(r.B[k][0]*r.dH+(I.off?r.B[k][1]*r.off:0),p)]);
+ chart($('#itcIso'),{series:[{type:'line',color:'var(--s1)',name:'fit',pts:fitN},{type:'dot',color:'var(--s1)',name:'data',pts:r.P.map((p,k)=>[ratio[k],norm(p.q,p),{i:p.i,off:!p.use}])}],xl:'Molar ratio [syringe]/[cell]',yl:'kcal/mol of injectant',x0:0,zero:true,legend:'itcIsoL',tip:p=>`ratio ${fx(p[0],3)}, ${fx(p[1],3)} kcal/mol (inj ${p[2].i+1})`});
+ chart($('#itcRes'),{series:[{type:'dot',color:'var(--s1)',pts:r.P.map((p,k)=>p.use?[ratio[k],norm(p.q,p)-fitN[k][1],{i:p.i}]:[NaN,NaN])}],xl:'Molar ratio',yl:'Residual',zero:true,x0:0,tip:p=>`inj ${p[2].i+1}: ${fx(p[1],3)}`});
+ $('#itcPar').innerHTML=`<table class="res"><thead><tr><th>Parameter</th><th>Value</th><th>± SE</th></tr></thead><tbody>
+ <tr><td>n</td><td>${fx(r.n,3)}</td><td>${I.fixN?'fixed':fx(nse,3)}</td></tr><tr><td>log K</td><td>${fx(r.lk,3)}</td><td>${fx(r.se[0],3)}</td></tr><tr><td>K<sub>a</sub> (M⁻¹)</td><td>${fmt(K,4)}</td><td>${fmt(Kse,2)}</td></tr><tr><td>K<sub>d</sub> (µM)</td><td>${fmt(1e6/K,3)}</td><td></td></tr>
+ <tr><td>ΔH° (kcal/mol)</td><td>${fx(dHk,3)}</td><td>${fx(dHse,3)}</td></tr><tr><td>ΔH° (kJ/mol)</td><td>${fx(dHk*CAL,2)}</td><td>${fx(dHse*CAL,2)}</td></tr><tr><td>ΔG° (kJ/mol)</td><td>${fx(dG*CAL,2)}</td><td></td></tr><tr><td>−TΔS° (kJ/mol)</td><td>${fx(-TdS*CAL,2)}</td><td></td></tr><tr><td>ΔS° (J mol⁻¹ K⁻¹)</td><td>${fx(TdS*CAL*1000/I.T,1)}</td><td></td></tr>
+ ${I.off?`<tr><td>Heat of dilution (kcal/mol injectant)</td><td>${fx(r.off/1000,3)}</td><td>${fx(r.se[k0+1]/1000,3)}</td></tr>`:''}<tr><td>RMSD of heats (µcal)</td><td>${fx(Math.sqrt(r.ssr/r.N)*1e6,3)}</td><td></td></tr></tbody></table>`}
+function itcExampleRows(){const g=gauss(21),V0=200e-6,M0=0.05e-3,X0=0.6e-3;const vols=[0.4,...Array(18).fill(2)];let cum=0;const P=vols.map(v=>{const dv=v*1e-6;cum+=dv;return{dv,Mt:M0*(1-cum/(2*V0))/(1+cum/(2*V0)),Xt:X0*(cum/V0)*(1-cum/(2*V0))}});
+ const B=itcModel(Math.log10(2e5),0.95,P,V0,X0);return vols.map((v,k)=>({v:[String(v),String(+((B[k][0]*-8500+B[k][1]*150)*1e6+0.12*g()).toFixed(3))],use:k>0}))}
+let TH=null;
+function thDemo(){const I=S.itc;Object.assign(I,{V0:200,M0:0.05,X0:0.6,thPU:'µcal/s',thT0:60,thDt:150,thN:19,thV1:0.4,thV:2,thBw:20,qu:'µcal'});const rows=itcExampleRows(),g=gauss(5);const tEnd=60+19*150;const t=[],p=[];
+ for(let s=0;s<=tEnd;s+=1){let v=0.002*s/tEnd+0.0015*g();rows.forEach((r,k)=>{const ti=60+k*150;if(s>=ti){const dt=s-ti,Q=num(r.v[1]),tau=14,tr=3;v+=Q*(Math.exp(-dt/tau)-Math.exp(-dt/tr))/(tau-tr)}});t.push(s);p.push(v)}
+ TH={t,p};$('#thMsg').textContent='Synthetic thermogram loaded (K = 2 × 10⁵ M⁻¹, ΔH = −8.5 kcal/mol, n = 0.95). Click Integrate.';syncBinds();drawThermo()}
+function integrate(){const I=S.itc,msg=$('#thMsg');if(!TH){msg.textContent='Load a thermogram first.';return}const {t,p}=TH,N=Math.round(I.thN),inj=Array.from({length:N},(_,k)=>I.thT0+k*I.thDt),bw=I.thBw,out=[],bl=[];
+ const meanIn=(a,b)=>{let s=0,n=0;for(let k=0;k<t.length;k++)if(t[k]>=a&&t[k]<=b){s+=p[k];n++}return n?s/n:NaN};
+ for(let k=0;k<N;k++){const t0=inj[k],t1=k+1<N?inj[k+1]:t[t.length-1];const b0=meanIn(t0-bw,t0),b1=meanIn(t1-bw,t1),m0=t0-bw/2,m1=t1-bw/2;const base=x=>b0+(b1-b0)*(x-m0)/(m1-m0);let q=0;for(let i=0;i+1<t.length;i++){if(t[i]<t0||t[i+1]>t1)continue;q+=((p[i]-base(t[i]))+(p[i+1]-base(t[i+1])))/2*(t[i+1]-t[i])}out.push(q);bl.push([[t0,base(t0)],[t1,base(t1)]])}
+ TH.bl=bl;I.qu=I.thPU==='µW'?'µJ':'µcal';I.rows=out.map((q,k)=>({v:[String(k===0?I.thV1:I.thV),String(+q.toFixed(4))],use:k>0}));msg.textContent=`Integrated ${N} peaks into the injection table (${I.qu}).`;save();refreshAll()}
+function drawThermo(){$('#thCard').hidden=!TH;if(!TH)return;const s=[{type:'line',color:'var(--s1)',pts:TH.t.map((x,k)=>[x/60,TH.p[k]]),w:1.2}];(TH.bl||[]).forEach(b=>s.push({type:'line',color:'var(--acc)',pts:b.map(q=>[q[0]/60,q[1]]),w:1.5}));chart($('#thFig'),{series:s,xl:'Time (min)',yl:'Power ('+S.itc.thPU+')',tightX:true})}
+
+// ===================== Job =====================
+function runJob(){const J=S.job,pts=[];J.rows.forEach((r,i)=>{const h=num(r.v[0]),g=num(r.v[1]);if(!(h>=0&&g>=0)||h+g<=0)return;pts.push({i,h,g,tot:h+g,x:h/(h+g),d:num(r.v[2]),use:r.use!==false})});
+ const out=$('#jobPar');let warn=[];if(pts.length<3){$('#jobReadout').innerHTML='<div class="hero"><div class="l">χH at intersection</div><div class="k">—</div></div>';$('#jobStatus').innerHTML='<span class="chip bad">Need at least 3 samples</span>';chart($('#jobFig'),{series:[]});out.innerHTML='';return}
+ let A1=0,A0=0;if(J.tech==='uv'){const p1=pts.find(p=>p.x===1&&isFinite(p.d)),p0=pts.find(p=>p.x===0&&isFinite(p.d));A1=p1?p1.d:0;A0=p0?p0.d:0}
+ pts.forEach(p=>{let y;if(J.tech==='nmr'){const o=J.obs==='H'?p.h:p.g;y=o===0?0:isFinite(p.d)?(p.d-J.d0)*o:NaN}else y=isFinite(p.d)?p.d-(p.x*A1+(1-p.x)*A0):NaN;p.y=J.abs?Math.abs(y):y});
+ const V=pts.filter(p=>isFinite(p.y)&&p.use),line=(a,b)=>{const q=V.filter(p=>p.x>=Math.min(a,b)-1e-12&&p.x<=Math.max(a,b)+1e-12);if(q.length<2)return{n:q.length};const n=q.length,sx=q.reduce((s,p)=>s+p.x,0),sy=q.reduce((s,p)=>s+p.y,0),sxx=q.reduce((s,p)=>s+p.x*p.x,0),sxy=q.reduce((s,p)=>s+p.x*p.y,0),d=n*sxx-sx*sx;if(d<=1e-12)return{n};const m=(n*sxy-sx*sy)/d;return{n,m,b:(sy-m*sx)/n,q}};
+ const L=line(J.l0,J.l1),Rr=line(J.r0,J.r1);let xi=NaN,yi=NaN;if(isFinite(L.m)&&isFinite(Rr.m)&&Math.abs(L.m-Rr.m)>1e-12){xi=(Rr.b-L.b)/(L.m-Rr.m);yi=L.m*xi+L.b}
+ const ratio=xi>0?(1-xi)/xi:NaN;const top=V.reduce((a,p)=>!a||p.y>a.y?p:a,null);const interp=!isFinite(ratio)?'—':Math.abs(ratio-1)<0.15?'≈ 1:1':Math.abs(ratio-2)<0.3?'≈ 1:2 (HG₂)':Math.abs(ratio-0.5)<0.08?'≈ 2:1 (H₂G)':Math.abs(ratio-3)<0.4?'≈ 1:3':'non-integer';
+ const tots=pts.map(p=>p.tot),tv=(Math.max(...tots)-Math.min(...tots))/(tots.reduce((a,b)=>a+b,0)/tots.length)*100;
+ $('#jobReadout').innerHTML=`<div class="hero"><div class="l">χ<sub>H</sub> at intersection</div><div class="k">${fx(xi,3)}</div></div><div class="hero"><div class="l">Stoichiometry H:G</div><div class="k">${interp}</div></div><div class="mini"><div class="l">n<sub>G</sub>/n<sub>H</sub> = (1−χ)/χ</div><div class="k">${fx(ratio,2)}</div></div><div class="mini"><div class="l">χ<sub>H</sub> of highest point</div><div class="k">${top?fx(top.x,2):'—'}</div></div>`;
+ warn.push(tv>J.tol?`<span class="chip bad">Total [H]+[G] varies ${fx(tv,1)} % (limit ${J.tol} %): not a valid Job series</span>`:`<span class="chip ok">Total constant within ${fx(tv,1)} %</span>`);if(L.n<2||Rr.n<2)warn.push('<span class="chip warn">Each branch needs at least 2 points in its χH range</span>');if(interp==='non-integer')warn.push('<span class="chip warn">Non-integer ratio: check branch ranges or confirm by titration</span>');$('#jobStatus').innerHTML=warn.join('');
+ const inL=p=>L.q?.includes(p),inR=p=>Rr.q?.includes(p);const ser=[{type:'dot',color:'var(--s1)',name:'samples',pts:pts.filter(p=>isFinite(p.y)).map(p=>[p.x,p.y,{i:p.i,off:!(inL(p)||inR(p))}])}];
+ if(isFinite(xi)){ser.push({type:'line',color:'var(--s2)',name:'left branch',dash:'6 4',pts:[[0,L.b],[xi,yi]]});ser.push({type:'line',color:'var(--s3)',name:'right branch',dash:'6 4',pts:[[xi,yi],[1,Rr.m+Rr.b]]});ser.push({type:'vline',color:'var(--mute)',dash:'2 4',pts:[[xi]]})}
+ chart($('#jobFig'),{series:ser,xr:[0,1],xl:'χH = [H]₀ / ([H]₀ + [G]₀)',yl:J.tech==='nmr'?'Δδ × [obs]₀ (ppm × conc)':'ΔA',y0:0,legend:'jobL',tip:p=>`χH ${fx(p[0],3)}, y ${fmt(p[1],4)} (row ${p[2].i+1})`});
+ out.innerHTML=`<table class="res"><thead><tr><th></th><th>Points</th><th>Slope</th><th>Intercept</th></tr></thead><tbody><tr><td>Left branch</td><td>${L.n}</td><td>${fmt(L.m,4)}</td><td>${fmt(L.b,4)}</td></tr><tr><td>Right branch</td><td>${Rr.n}</td><td>${fmt(Rr.m,4)}</td><td>${fmt(Rr.b,4)}</td></tr><tr><td>Intersection χH, y</td><td></td><td>${fx(xi,4)}</td><td>${fmt(yi,4)}</td></tr></tbody></table>`;
+ SPEC._job={xi,yi,ratio,interp,L,Rr}}
+
+// ===================== wiring =====================
+const itcGrid=grid($('#itcGrid'),()=>['Inj. volume (µL)','Heat ('+({µcal:'µcal',µJ:'µJ',kcal:'kcal/mol',kJ:'kJ/mol'}[S.itc.qu])+')'],()=>S.itc.rows,()=>{save();schedule('itc')});
+const jobGrid=grid($('#jobGrid'),()=>['[H]₀','[G]₀',S.job.tech==='nmr'?'δ obs (ppm)':'Absorbance'],()=>S.job.rows,()=>{save();schedule('job')});
+const timers={};function schedule(k){clearTimeout(timers[k]);timers[k]=setTimeout(()=>({tit:runTit,itc:runItc,job:runJob,spec:renderSpec}[k]()),200)}
+function syncBinds(){$$('[data-bind]').forEach(b=>{const v=getP(b.dataset.bind);if(b.classList.contains('seg'))$$('button',b).forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v===String(v))));else if(b.type==='checkbox')b.checked=!!v;else if(document.activeElement!==b)b.value=v??''});
+ $$('[data-show]').forEach(e=>{const [p,v]=e.dataset.show.split('=');e.hidden=!v.split('|').includes(String(getP(p)))});
+ $$('#v-titration select[data-bind="tit.titrant"] option, #v-titration select[data-bind="tit.obs"] option').forEach(o=>o.textContent=o.value==='H'?S.tit.nH:S.tit.nG)}
+function refreshAll(){syncBinds();titGrid();itcGrid();jobGrid();runTit();runItc();runJob();renderSpec();drawThermo()}
+function onBind(path,v){setP(path,v);save();syncBinds();const sec=path.split('.')[0];
+ if(sec==='tit'){if(/tech|unit|nH|nG/.test(path))titGrid();$('#titCmp').innerHTML='';schedule('tit')}else if(sec==='itc'){if(path==='itc.qu')itcGrid();if(/^itc\.th/.test(path))drawThermo();schedule('itc')}else if(sec==='job'){if(path==='job.tech')jobGrid();schedule('job')}else schedule('spec')}
+document.addEventListener('input',e=>{const b=e.target.closest('[data-bind]');if(!b||b.type==='checkbox'||b.tagName==='SELECT')return;onBind(b.dataset.bind,b.dataset.num!=null?num(b.value):b.value)});
+document.addEventListener('change',e=>{const b=e.target.closest('[data-bind]');if(!b)return;if(b.type==='checkbox')onBind(b.dataset.bind,b.checked);else if(b.tagName==='SELECT')onBind(b.dataset.bind,b.value)});
+document.addEventListener('click',e=>{const sb=e.target.closest('.seg button');if(sb){onBind(sb.parentElement.dataset.bind,sb.dataset.v);return}
+ const up=e.target.closest('[data-up]'),rm=e.target.closest('[data-rm]'),wr=e.target.closest('[data-wrm]');
+ if(up){const k=+up.dataset.up;if(k>0){[SPEC.list[k-1],SPEC.list[k]]=[SPEC.list[k],SPEC.list[k-1]];SPEC.conc=null}renderSpec();return}
+ if(rm){SPEC.list.splice(+rm.dataset.rm,1);SPEC.conc=null;renderSpec();return}
+ if(wr){S.spec.win.splice(+wr.dataset.wrm,1);save();renderSpec();return}
+ const a=e.target.closest('[data-act]');if(!a)return;const T=tit();
+ ({titAddRow(){T.rows.push({v:[],use:true});titGrid()},titAddY(){if(T.ny<8){T.ny++;titGrid();runTit()}},titDelY(){if(T.ny>1){T.ny--;T.rows.forEach(r=>r.v.length=Math.min(r.v.length,2+T.ny));titGrid();runTit()}},titClear(){T.rows=Array.from({length:8},()=>({v:[],use:true}));T.yn=[];titGrid();runTit()},
+  titBuild(){const V0=num($('#cbV0').value),R0=num($('#cbR0').value),Ts=num($('#cbT').value),keep=$('#cbKeep').checked,adds=$('#cbAdd').value.split(/[,;\s]+/).filter(Boolean).map(Number);if(!(V0>0)||!adds.every(isFinite))return;
+   adds.forEach((v,k)=>{if(!T.rows[k])T.rows.push({v:[],use:true});const Vt=V0+v,r=keep?R0:R0*V0/Vt,t=Ts*v/Vt;const r4=x=>String(+x.toPrecision(6));if(T.titrant==='G'){T.rows[k].v[0]=r4(r);T.rows[k].v[1]=r4(t)}else{T.rows[k].v[0]=r4(t);T.rows[k].v[1]=r4(r)}});titGrid();runTit()},
+  titCopy(){copyText(titReport(),a)},titCompare(){a.textContent='Fitting…';setTimeout(()=>{compareTit();a.textContent='Fit 1:1, 1:2 and 2:1'},20)},
+  specDemoNmr(){demoSpectra('nmr')},specDemoUv(){demoSpectra('uv')},specClear(){SPEC.list=[];SPEC.conc=null;SPEC.view=null;$('#specMsg').textContent='';renderSpec()},specReset(){SPEC.view=null;renderSpec()},
+  winAdd(){const f=num($('#winFrom').value),t=num($('#winTo').value);if(isFinite(f)){S.spec.win.push({a:f,b:isFinite(t)?t:f});$('#winFrom').value='';$('#winTo').value='';save();renderSpec()}},
+  winView(){const M=$('#specFig')._map;if(!M)return;S.spec.win.push({a:+Math.max(M.x0,M.x1).toFixed(4),b:+Math.min(M.x0,M.x1).toFixed(4)});save();renderSpec()},
+  specToTit(){specSend('tit')},specToJob(){specSend('job')},specCopy(){copyText(specReport(),a)},
+  itcAddRow(){S.itc.rows.push({v:[String(S.itc.thV||2),''],use:true});itcGrid()},itcClear(){S.itc.rows=[];itcGrid();runItc()},itcExample(){Object.assign(S.itc,{V0:200,M0:0.05,X0:0.6,qu:'µcal',rows:itcExampleRows()});TH=null;refreshAll()},itcCopy(){copyText(tableText('#itcPar'),a)},
+  thDemo(){thDemo()},thInt(){integrate()},jobAddRow(){S.job.rows.push({v:[],use:true});jobGrid()},jobClear(){S.job.rows=[];jobGrid();runJob()},jobExample(){Object.assign(S.job,defaults().job);refreshAll()},jobCopy(){copyText(tableText('#jobReadout')+'\n'+tableText('#jobPar'),a)}})[a.dataset.act]?.();save()});
+$('#titEx').addEventListener('change',e=>{if(e.target.value)titExample(e.target.value);e.target.value='';save()});
+$('#specFiles').addEventListener('change',e=>{loadFiles(e.target.files);e.target.value=''});
+$('#thFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;const rows=parseNums(await f.text()).filter(r=>r.length>=2);if(rows.length<10){$('#thMsg').textContent='Could not read time/power columns.';return}TH={t:rows.map(r=>r[0]),p:rows.map(r=>r[1])};$('#thMsg').textContent=`Loaded ${rows.length} points. Set the injection schedule, then Integrate.`;drawThermo();e.target.value=''});
+const drop=$('#drop');['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('on')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('on')}));drop.addEventListener('drop',e=>loadFiles(e.dataTransfer.files));
+function tableText(sel){return $$('tr, .hero, .mini',$(sel)).map(r=>r.matches('tr')?$$('th,td',r).map(c=>c.textContent.trim()).join('\t'):$$('.l,.k',r).map(c=>c.textContent.trim()).join('\t')).join('\n')}
+function titReport(){const T=tit();return `Binding Constant Workbench — ${T.tech==='nmr'?'NMR':'UV-Vis'} titration, model ${{'11':'1:1','12':'1:2','21':'2:1'}[T.model]}\n`+tableText('#titReadout')+'\n\n'+tableText('#titPar')+'\n\nResiduals by point\nrow\t'+Array.from({length:T.ny},(_,j)=>'signal '+(j+1)).join('\t')+'\n'+(lastTit&&!lastTit.err?lastTit.pts.map((p,k)=>[p.i+1,...lastTit.per.map(pp=>{const q=pp.idx.indexOf(k);return q<0?'':pp.r[q].toExponential(3)})].join('\t')).join('\n'):'')}
+function specReport(){const W=S.spec.win;return ['spectrum',...W.map((_,j)=>'window '+(j+1))].join('\t')+'\n'+SPEC.list.map((s,k)=>[s.name,...W.map((_,j)=>SPEC.vals[j][k])].join('\t')).join('\n')}
+async function copyText(t,btn){const old=btn.textContent;try{await navigator.clipboard.writeText(t);btn.textContent='Copied'}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');btn.textContent='Copied'}catch(_){btn.textContent='Copy failed'}ta.remove()}setTimeout(()=>btn.textContent=old,1500)}
+function route(){const h=location.hash.slice(1),v=['titration','spectra','itc','job','notes'].includes(h)?h:(S.tab||'titration');S.tab=v;save();$$('.view').forEach(s=>s.hidden=s.id!=='v-'+v);$$('.tabs a').forEach(a=>a.getAttribute('href')==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));$$('#v-'+v+' .fig').forEach(el=>draw(el))}
+S=load();window.addEventListener('hashchange',route);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>renderSpec());
+refreshAll();route();
+window.BCW={S:()=>S,fitTit,fitItc,speciate};
+}
+</script>
+</body>
+</html>
